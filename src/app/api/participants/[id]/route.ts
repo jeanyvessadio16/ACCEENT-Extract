@@ -53,8 +53,8 @@ export async function PATCH(request: Request, context: RouteContext) {
 
     const where: Prisma.ParticipantWhereUniqueInput =
       auth.user.role === "ADMIN"
-        ? { id: idCheck.data }
-        : { id: idCheck.data, userId: auth.user.id };
+        ? { id: idCheck.data, deletedAt: null }
+        : { id: idCheck.data, userId: auth.user.id, deletedAt: null };
 
     const participant = await prisma.participant.update({
       where,
@@ -80,7 +80,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 }
 
-export async function DELETE(_request: Request, context: RouteContext) {
+export async function DELETE(request: Request, context: RouteContext) {
   const auth = await requireAuth();
   if ("response" in auth) return auth.response;
 
@@ -94,14 +94,27 @@ export async function DELETE(_request: Request, context: RouteContext) {
       );
     }
 
-    const where: Prisma.ParticipantWhereUniqueInput =
+    const permanent =
+      new URL(request.url).searchParams.get("permanent") === "true";
+
+    const ownerFilter =
       auth.user.role === "ADMIN"
         ? { id: idCheck.data }
         : { id: idCheck.data, userId: auth.user.id };
 
-    await prisma.participant.delete({ where });
+    if (permanent) {
+      await prisma.participant.delete({
+        where: { ...ownerFilter, deletedAt: { not: null } },
+      });
+      return Response.json({ ok: true, permanent: true });
+    }
 
-    return Response.json({ ok: true });
+    await prisma.participant.update({
+      where: { ...ownerFilter, deletedAt: null },
+      data: { deletedAt: new Date() },
+    });
+
+    return Response.json({ ok: true, softDeleted: true });
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&

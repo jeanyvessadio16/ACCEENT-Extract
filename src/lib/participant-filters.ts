@@ -10,7 +10,9 @@ import {
 export function buildParticipantWhere(
   searchParams: URLSearchParams
 ): Prisma.ParticipantWhereInput {
-  const where: Prisma.ParticipantWhereInput = {};
+  const where: Prisma.ParticipantWhereInput = {
+    deletedAt: searchParams.get("trash") === "true" ? { not: null } : null,
+  };
 
   const query = searchParams.get("q")?.trim();
   if (query) {

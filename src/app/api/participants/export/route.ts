@@ -31,6 +31,8 @@ export async function GET(request: Request) {
       auth.user,
       scopeParam
     );
+    // Excel export always excludes trashed participants.
+    where.deletedAt = null;
 
     const includeOwnerColumn =
       auth.user.role === "ADMIN" && scopeParam !== "mine";

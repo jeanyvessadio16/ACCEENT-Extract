@@ -200,6 +200,7 @@ export interface ParticipantDTO {
   residenceArea: ResidenceArea | null;
   consentGiven: boolean | null;
   hasSigned: boolean;
+  deletedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -17,6 +17,7 @@ import {
   Shield,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Users,
   X,
 } from "lucide-react";
@@ -42,7 +43,7 @@ import type {
   ParticipantDTO,
 } from "@/lib/schemas/participant";
 
-type ActiveTab = "extract" | "list";
+type ActiveTab = "extract" | "list" | "trash";
 
 interface BannerMessage {
   type: "success" | "error";
@@ -59,7 +60,8 @@ const ACCEPTED_MIME_TYPES = new Set([
 
 function buildQueryString(
   filters: ParticipantFilters,
-  isAdmin: boolean
+  isAdmin: boolean,
+  isTrash = false
 ): string {
   const params = new URLSearchParams();
   if (filters.q.trim()) params.set("q", filters.q.trim());
@@ -67,6 +69,7 @@ function buildQueryString(
   if (filters.residenceArea) params.set("residenceArea", filters.residenceArea);
   if (filters.consentGiven) params.set("consentGiven", filters.consentGiven);
   if (isAdmin && filters.scope === "mine") params.set("scope", "mine");
+  if (isTrash) params.set("trash", "true");
   const qs = params.toString();
   return qs ? `?${qs}` : "";
 }
@@ -96,6 +99,8 @@ export function ExtractionDashboard({
   const [activeTab, setActiveTab] = React.useState<ActiveTab>(initialTab);
   const [isSigningOut, setIsSigningOut] = React.useState(false);
   const [participants, setParticipants] = React.useState<ParticipantDTO[]>([]);
+  const [activeCount, setActiveCount] = React.useState(0);
+  const [trashCount, setTrashCount] = React.useState(0);
   const [isLoadingList, setIsLoadingList] = React.useState(true);
   const [filters, setFilters] = React.useState<ParticipantFilters>({
     q: "",
@@ -126,26 +131,35 @@ export function ExtractionDashboard({
     };
   }, [previewUrl]);
 
-  const queryString = React.useMemo(
-    () => buildQueryString(filters, isAdmin),
+  const isTrashTab = activeTab === "trash";
+  const exportQueryString = React.useMemo(
+    () => buildQueryString(filters, isAdmin, false),
     [filters, isAdmin]
   );
-  const exportHref = `/api/participants/export${queryString}`;
+  const apiQueryString = React.useMemo(
+    () => buildQueryString(filters, isAdmin, isTrashTab),
+    [filters, isAdmin, isTrashTab]
+  );
+  const exportHref = `/api/participants/export${exportQueryString}`;
 
   const fetchParticipants = React.useCallback(async () => {
     setIsLoadingList(true);
     try {
-      const response = await fetch(`/api/participants${queryString}`, {
+      const response = await fetch(`/api/participants${apiQueryString}`, {
         cache: "no-store",
       });
       const data = (await response.json()) as {
         participants?: ParticipantDTO[];
+        activeCount?: number;
+        trashCount?: number;
         error?: string;
       };
       if (!response.ok) {
         throw new Error(data.error ?? "Impossible de charger la liste.");
       }
       setParticipants(data.participants ?? []);
+      setActiveCount(data.activeCount ?? data.participants?.length ?? 0);
+      setTrashCount(data.trashCount ?? 0);
     } catch (err) {
       setBanner({
         type: "error",
@@ -157,7 +171,7 @@ export function ExtractionDashboard({
     } finally {
       setIsLoadingList(false);
     }
-  }, [queryString]);
+  }, [apiQueryString]);
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
@@ -430,11 +444,26 @@ export function ExtractionDashboard({
           >
             <Users className="size-4" />
             Participants enregistrés
+              <Badge
+                variant={activeTab === "list" ? "secondary" : "outline"}
+                className="ml-1"
+              >
+                {activeCount}
+              </Badge>
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={activeTab === "trash" ? "default" : "ghost"}
+            onClick={() => setActiveTab("trash")}
+          >
+            <Trash2 className="size-4" />
+            Corbeille
             <Badge
-              variant={activeTab === "list" ? "secondary" : "outline"}
+              variant={activeTab === "trash" ? "secondary" : "outline"}
               className="ml-1"
             >
-              {participants.length}
+              {trashCount}
             </Badge>
           </Button>
         </div>
@@ -570,6 +599,7 @@ export function ExtractionDashboard({
             exportHref={exportHref}
             isAdmin={isAdmin}
             canDelete={true}
+            isTrash={isTrashTab}
             onEdit={(participant) => {
               setEditingParticipant(participant);
               setDialogOpen(true);
@@ -577,7 +607,28 @@ export function ExtractionDashboard({
             onDeleted={async () => {
               setBanner({
                 type: "success",
-                text: "Participant supprimé.",
+                text: "Participant déplacé dans la corbeille.",
+              });
+              await fetchParticipants();
+            }}
+            onRestored={async () => {
+              setBanner({
+                type: "success",
+                text: "Participant restauré.",
+              });
+              await fetchParticipants();
+            }}
+            onPermanentDeleted={async () => {
+              setBanner({
+                type: "success",
+                text: "Participant supprimé définitivement.",
+              });
+              await fetchParticipants();
+            }}
+            onEmptiedTrash={async (count) => {
+              setBanner({
+                type: "success",
+                text: `${count} participant(s) supprimé(s) définitivement de la corbeille.`,
               });
               await fetchParticipants();
             }}

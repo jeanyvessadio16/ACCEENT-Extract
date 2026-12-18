@@ -39,10 +39,12 @@ model Participant {
   residenceArea ResidenceArea? @map("residence_area") // Milieu de résidence (Urbain/Rural)
   consentGiven  Boolean?       @map("consent_given") // Consentement (Oui/Non)
   hasSigned     Boolean        @default(false) @map("has_signed") // Émargement (signature)
+  deletedAt     DateTime?      @map("deleted_at") @db.Timestamptz
   createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz
 
   @@index([userId])
+  @@index([deletedAt])
   @@index([fullName])
   @@index([phone])
   @@index([email])

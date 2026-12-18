@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+  AlertTriangle,
   Download,
   Loader2,
   Pencil,
@@ -29,6 +30,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Table,
   TableBody,
@@ -60,9 +62,13 @@ interface ParticipantsTableProps {
   onFiltersChange: React.Dispatch<React.SetStateAction<ParticipantFilters>>;
   onEdit: (participant: ParticipantDTO) => void;
   onDeleted: () => Promise<void> | void;
+  onRestored?: () => Promise<void> | void;
+  onPermanentDeleted?: () => Promise<void> | void;
+  onEmptiedTrash?: (count: number) => Promise<void> | void;
   exportHref: string;
   isAdmin?: boolean;
   canDelete?: boolean;
+  isTrash?: boolean;
 }
 
 function YesNoBadge({ value }: { value: boolean | null }) {
@@ -89,15 +95,26 @@ export function ParticipantsTable({
   onFiltersChange,
   onEdit,
   onDeleted,
+  onRestored,
+  onPermanentDeleted,
+  onEmptiedTrash,
   exportHref,
   isAdmin = false,
   canDelete = true,
+  isTrash = false,
 }: ParticipantsTableProps) {
   const [deleteTarget, setDeleteTarget] = React.useState<ParticipantDTO | null>(
     null
   );
   const [isDeleting, setIsDeleting] = React.useState(false);
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
+
+  const [restoringId, setRestoringId] = React.useState<string | null>(null);
+
+  const [emptyOpen, setEmptyOpen] = React.useState(false);
+  const [emptyConfirmText, setEmptyConfirmText] = React.useState("");
+  const [isEmptying, setIsEmptying] = React.useState(false);
+  const [emptyError, setEmptyError] = React.useState<string | null>(null);
 
   const showOwnerColumn = isAdmin && filters.scope !== "mine";
 
@@ -112,15 +129,22 @@ export function ParticipantsTable({
     setIsDeleting(true);
     setDeleteError(null);
     try {
-      const response = await fetch(`/api/participants/${deleteTarget.id}`, {
-        method: "DELETE",
-      });
+      const endpoint = isTrash
+        ? `/api/participants/${deleteTarget.id}?permanent=true`
+        : `/api/participants/${deleteTarget.id}`;
+
+      const response = await fetch(endpoint, { method: "DELETE" });
       if (!response.ok) {
         const data = (await response.json()) as { error?: string };
         throw new Error(data.error ?? "Suppression impossible.");
       }
+
       setDeleteTarget(null);
-      await onDeleted();
+      if (isTrash) {
+        await onPermanentDeleted?.();
+      } else {
+        await onDeleted();
+      }
     } catch (err) {
       setDeleteError(
         err instanceof Error ? err.message : "Erreur lors de la suppression."
@@ -130,31 +154,110 @@ export function ParticipantsTable({
     }
   }
 
+  async function handleRestore(participant: ParticipantDTO) {
+    setRestoringId(participant.id);
+    try {
+      const response = await fetch(
+        `/api/participants/${participant.id}/restore`,
+        { method: "POST" }
+      );
+      if (!response.ok) {
+        const data = (await response.json()) as { error?: string };
+        throw new Error(data.error ?? "Restauration impossible.");
+      }
+      await onRestored?.();
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error ? err.message : "Erreur lors de la restauration."
+      );
+    } finally {
+      setRestoringId(null);
+    }
+  }
+
+  async function confirmEmptyTrash() {
+    if (emptyConfirmText.trim().toUpperCase() !== "VIDER") {
+      setEmptyError("Veuillez taper VIDER pour confirmer.");
+      return;
+    }
+
+    setIsEmptying(true);
+    setEmptyError(null);
+    try {
+      const scopeQuery =
+        isAdmin && filters.scope === "mine" ? "?scope=mine" : "";
+      const response = await fetch(`/api/participants${scopeQuery}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm: "VIDER" }),
+      });
+
+      const data = (await response.json()) as {
+        deletedCount?: number;
+        error?: string;
+      };
+      if (!response.ok) {
+        throw new Error(data.error ?? "Impossible de vider la corbeille.");
+      }
+
+      setEmptyOpen(false);
+      setEmptyConfirmText("");
+      await onEmptiedTrash?.(data.deletedCount ?? participants.length);
+    } catch (err) {
+      setEmptyError(
+        err instanceof Error ? err.message : "Erreur lors du vidage."
+      );
+    } finally {
+      setIsEmptying(false);
+    }
+  }
+
   return (
     <>
       <Card>
         <CardHeader className="border-b">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
-              <CardTitle>Participants enregistrés</CardTitle>
+              <CardTitle>
+                {isTrash ? "Corbeille" : "Participants enregistrés"}
+              </CardTitle>
               <Badge variant="secondary">{participants.length}</Badge>
             </div>
             <CardDescription>
-              {isAdmin
-                ? "Consultez tous les participants ou uniquement les vôtres, modifiez, supprimez ou exportez vers Excel."
-                : "Gérez votre espace indépendant : recherchez, modifiez, supprimez ou exportez vos participants vers Excel."}
+              {isTrash
+                ? "Les éléments mis à la corbeille sont masqués de la liste active et des exports Excel. Vous pouvez les restaurer ou les supprimer définitivement."
+                : isAdmin
+                  ? "Consultez tous les participants ou uniquement les vôtres, modifiez, mettez à la corbeille ou exportez vers Excel."
+                  : "Gérez votre espace indépendant : recherchez, modifiez, mettez à la corbeille ou exportez vos participants vers Excel."}
             </CardDescription>
           </div>
           <CardAction>
-            <Button
-              variant="outline"
-              size="sm"
-              nativeButton={false}
-              render={<a href={exportHref} download />}
-            >
-              <Download className="size-4" />
-              Exporter (.xlsx)
-            </Button>
+            {isTrash ? (
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={isLoading || participants.length === 0 || isEmptying}
+                onClick={() => {
+                  setEmptyConfirmText("");
+                  setEmptyError(null);
+                  setEmptyOpen(true);
+                }}
+              >
+                <Trash2 className="size-4" />
+                Vider la corbeille
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                nativeButton={false}
+                render={<a href={exportHref} download />}
+              >
+                <Download className="size-4" />
+                Exporter (.xlsx)
+              </Button>
+            )}
           </CardAction>
         </CardHeader>
 
@@ -270,20 +373,30 @@ export function ParticipantsTable({
           {isLoading ? (
             <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
               <Loader2 className="size-4 animate-spin" />
-              Chargement des participants...
+              {isTrash
+                ? "Chargement de la corbeille..."
+                : "Chargement des participants..."}
             </div>
           ) : participants.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed py-12 text-center">
-              <Users className="size-8 text-muted-foreground/60" />
+              {isTrash ? (
+                <Trash2 className="size-8 text-muted-foreground/60" />
+              ) : (
+                <Users className="size-8 text-muted-foreground/60" />
+              )}
               <p className="text-sm font-medium">
                 {hasActiveFilters
                   ? "Aucun participant ne correspond à vos filtres."
-                  : "Aucun participant enregistré pour le moment."}
+                  : isTrash
+                    ? "La corbeille est vide."
+                    : "Aucun participant enregistré pour le moment."}
               </p>
               <p className="text-xs text-muted-foreground">
                 {hasActiveFilters
                   ? "Essayez d'élargir ou de réinitialiser les critères de recherche."
-                  : "Importez une fiche de présence ci-dessus pour démarrer l'extraction."}
+                  : isTrash
+                    ? "Les participants mis à la corbeille apparaîtront ici."
+                    : "Importez une fiche de présence pour démarrer l'extraction."}
               </p>
             </div>
           ) : (
@@ -302,6 +415,7 @@ export function ParticipantsTable({
                     <TableHead>Consentement</TableHead>
                     <TableHead>Émargement</TableHead>
                     {showOwnerColumn && <TableHead>Ajouté par</TableHead>}
+                    {isTrash && <TableHead>Supprimé le</TableHead>}
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -356,17 +470,43 @@ export function ParticipantsTable({
                           {p.user ? (formatUserDisplayName(p.user) ?? "—") : "—"}
                         </TableCell>
                       )}
+                      {isTrash && (
+                        <TableCell className="text-xs text-muted-foreground">
+                          {p.deletedAt
+                            ? new Date(p.deletedAt).toLocaleDateString("fr-FR")
+                            : "—"}
+                        </TableCell>
+                      )}
                       <TableCell className="text-right">
                         <div className="inline-flex items-center gap-1">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            onClick={() => onEdit(p)}
-                            aria-label={`Modifier ${p.fullName}`}
-                          >
-                            <Pencil className="size-4" />
-                          </Button>
+                          {isTrash ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={restoringId === p.id}
+                              onClick={() => void handleRestore(p)}
+                              aria-label={`Restaurer ${p.fullName}`}
+                            >
+                              {restoringId === p.id ? (
+                                <Loader2 className="size-4 animate-spin" />
+                              ) : (
+                                <RotateCcw className="size-4" />
+                              )}
+                              Restaurer
+                            </Button>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              onClick={() => onEdit(p)}
+                              aria-label={`Modifier ${p.fullName}`}
+                            >
+                              <Pencil className="size-4" />
+                            </Button>
+                          )}
+
                           {canDelete && (
                             <Button
                               type="button"
@@ -376,7 +516,11 @@ export function ParticipantsTable({
                                 setDeleteError(null);
                                 setDeleteTarget(p);
                               }}
-                              aria-label={`Supprimer ${p.fullName}`}
+                              aria-label={
+                                isTrash
+                                  ? `Supprimer définitivement ${p.fullName}`
+                                  : `Mettre ${p.fullName} à la corbeille`
+                              }
                               className="text-muted-foreground hover:text-destructive"
                             >
                               <Trash2 className="size-4" />
@@ -393,6 +537,7 @@ export function ParticipantsTable({
         </CardContent>
       </Card>
 
+      {/* Single soft-delete or permanent-delete confirmation */}
       <Dialog
         open={deleteTarget !== null}
         onOpenChange={(open) => {
@@ -401,9 +546,15 @@ export function ParticipantsTable({
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Confirmer la suppression</DialogTitle>
+            <DialogTitle>
+              {isTrash
+                ? "Supprimer définitivement ?"
+                : "Mettre à la corbeille ?"}
+            </DialogTitle>
             <DialogDescription>
-              Cette action est irréversible et supprimera définitivement{" "}
+              {isTrash
+                ? "Cette action est irréversible et supprimera définitivement "
+                : "Ce participant sera déplacé dans la corbeille (vous pourrez le restaurer ultérieurement) : "}
               <span className="font-medium text-foreground">
                 {deleteTarget?.fullName}
               </span>
@@ -416,8 +567,8 @@ export function ParticipantsTable({
                     .join(" • ")}
                   )
                 </span>
-              )}{" "}
-              de la base de données.
+              )}
+              .
             </DialogDescription>
           </DialogHeader>
 
@@ -443,7 +594,75 @@ export function ParticipantsTable({
               disabled={isDeleting}
             >
               {isDeleting && <Loader2 className="size-4 animate-spin" />}
-              Supprimer
+              {isTrash ? "Supprimer définitivement" : "Mettre à la corbeille"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Empty trash confirmation */}
+      <Dialog
+        open={emptyOpen}
+        onOpenChange={(open) => {
+          if (!open && !isEmptying) setEmptyOpen(false);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-destructive">
+              <AlertTriangle className="size-5 shrink-0" />
+              Vider la corbeille ?
+            </DialogTitle>
+            <DialogDescription>
+              Vous allez supprimer définitivement{" "}
+              <span className="font-medium text-foreground">
+                {participants.length} participant(s)
+              </span>{" "}
+              de la base de données PostgreSQL. Cette action est irréversible.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-2">
+            {emptyError && (
+              <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                {emptyError}
+              </div>
+            )}
+            <Label htmlFor="empty-trash-confirm">
+              Tapez <span className="font-mono font-semibold">VIDER</span> pour
+              confirmer
+            </Label>
+            <Input
+              id="empty-trash-confirm"
+              value={emptyConfirmText}
+              onChange={(e) => {
+                setEmptyConfirmText(e.target.value);
+                setEmptyError(null);
+              }}
+              placeholder="VIDER"
+              autoComplete="off"
+            />
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setEmptyOpen(false)}
+              disabled={isEmptying}
+            >
+              Annuler
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={confirmEmptyTrash}
+              disabled={
+                isEmptying || emptyConfirmText.trim().toUpperCase() !== "VIDER"
+              }
+            >
+              {isEmptying && <Loader2 className="size-4 animate-spin" />}
+              Vider la corbeille
             </Button>
           </DialogFooter>
         </DialogContent>

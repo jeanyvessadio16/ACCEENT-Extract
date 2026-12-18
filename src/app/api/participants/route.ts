@@ -1,4 +1,5 @@
 import { connection } from "next/server";
+import { z } from "zod";
 import {
   applyOwnershipFilter,
   buildParticipantWhere,
@@ -10,6 +11,10 @@ import {
 } from "@/lib/schemas/participant";
 import { requireAuth } from "@/lib/supabase/auth";
 
+const emptyTrashSchema = z.object({
+  confirm: z.literal("VIDER"),
+});
+
 export async function GET(request: Request) {
   await connection();
   const auth = await requireAuth();
@@ -17,31 +22,50 @@ export async function GET(request: Request) {
 
   try {
     const { searchParams } = new URL(request.url);
+    const scopeParam = searchParams.get("scope");
+    const isTrash = searchParams.get("trash") === "true";
+
     const where = applyOwnershipFilter(
       buildParticipantWhere(searchParams),
       auth.user,
-      searchParams.get("scope")
+      scopeParam
     );
 
-    const participants = await prisma.participant.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      include:
-        auth.user.role === "ADMIN"
-          ? {
-              user: {
-                select: {
-                  id: true,
-                  firstName: true,
-                  lastName: true,
-                  email: true,
-                },
-              },
-            }
-          : undefined,
-    });
+    const activeWhere = applyOwnershipFilter(
+      { deletedAt: null },
+      auth.user,
+      scopeParam
+    );
 
-    return Response.json({ participants });
+    const trashWhere = applyOwnershipFilter(
+      { deletedAt: { not: null } },
+      auth.user,
+      scopeParam
+    );
+
+    const [participants, activeCount, trashCount] = await Promise.all([
+      prisma.participant.findMany({
+        where,
+        orderBy: isTrash ? { deletedAt: "desc" } : { createdAt: "desc" },
+        include:
+          auth.user.role === "ADMIN"
+            ? {
+                user: {
+                  select: {
+                    id: true,
+                    firstName: true,
+                    lastName: true,
+                    email: true,
+                  },
+                },
+              }
+            : undefined,
+      }),
+      prisma.participant.count({ where: activeWhere }),
+      prisma.participant.count({ where: trashWhere }),
+    ]);
+
+    return Response.json({ participants, activeCount, trashCount });
   } catch (error) {
     console.error("[GET /api/participants]", error);
     return Response.json(
@@ -116,6 +140,45 @@ export async function POST(request: Request) {
     console.error("[POST /api/participants]", error);
     return Response.json(
       { error: "Impossible d'enregistrer les participants." },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(request: Request) {
+  const auth = await requireAuth();
+  if ("response" in auth) return auth.response;
+
+  try {
+    let body: unknown = null;
+    try {
+      body = await request.json();
+    } catch {
+      body = null;
+    }
+
+    const parsed = emptyTrashSchema.safeParse(body);
+    if (!parsed.success) {
+      return Response.json(
+        { error: "Confirmation invalide. Tapez VIDER pour confirmer." },
+        { status: 400 }
+      );
+    }
+
+    const { searchParams } = new URL(request.url);
+    const where = applyOwnershipFilter(
+      { deletedAt: { not: null } },
+      auth.user,
+      searchParams.get("scope")
+    );
+
+    const { count } = await prisma.participant.deleteMany({ where });
+
+    return Response.json({ ok: true, deletedCount: count });
+  } catch (error) {
+    console.error("[DELETE /api/participants]", error);
+    return Response.json(
+      { error: "Impossible de vider la corbeille." },
       { status: 500 }
     );
   }

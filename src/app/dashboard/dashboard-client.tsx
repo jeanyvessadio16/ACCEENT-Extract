@@ -18,7 +18,13 @@ export function DashboardClient({
   userRole,
 }: DashboardClientProps) {
   const searchParams = useSearchParams();
-  const tab = searchParams.get("tab") === "list" ? "list" : "extract";
+  const tabParam = searchParams.get("tab");
+  const tab =
+    tabParam === "list"
+      ? "list"
+      : tabParam === "trash"
+        ? "trash"
+        : "extract";
 
   return (
     <ExtractionDashboard
