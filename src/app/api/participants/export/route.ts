@@ -3,12 +3,12 @@ import writeXlsxFile, { type Row } from "write-excel-file/node";
 import {
   applyOwnershipFilter,
   buildParticipantWhere,
-} from "@/lib/participant-filters";
+} from "@/features/participants/filters";
 import { prisma } from "@/lib/prisma";
 import {
   GENDER_LABELS,
   RESIDENCE_LABELS,
-} from "@/lib/schemas/participant";
+} from "@/features/participants/schemas";
 import { requireAuth } from "@/lib/supabase/auth";
 import { formatUserDisplayName } from "@/lib/supabase/config";
 

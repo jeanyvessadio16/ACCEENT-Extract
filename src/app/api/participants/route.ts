@@ -3,12 +3,13 @@ import { z } from "zod";
 import {
   applyOwnershipFilter,
   buildParticipantWhere,
-} from "@/lib/participant-filters";
-import { prisma } from "@/lib/prisma";
+} from "@/features/participants/filters";
 import {
   createParticipantsBatchSchema,
   participantInputSchema,
-} from "@/lib/schemas/participant";
+} from "@/features/participants/schemas";
+import { readJsonBody, validationErrorResponse } from "@/lib/api";
+import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/supabase/auth";
 
 const emptyTrashSchema = z.object({
@@ -80,7 +81,7 @@ export async function POST(request: Request) {
   if ("response" in auth) return auth.response;
 
   try {
-    const body: unknown = await request.json();
+    const body = await readJsonBody(request);
 
     if (
       typeof body === "object" &&
@@ -89,16 +90,7 @@ export async function POST(request: Request) {
     ) {
       const parsed = createParticipantsBatchSchema.safeParse(body);
       if (!parsed.success) {
-        return Response.json(
-          {
-            error: "Données invalides",
-            issues: parsed.error.issues.map((issue) => ({
-              path: issue.path.join("."),
-              message: issue.message,
-            })),
-          },
-          { status: 400 }
-        );
+        return validationErrorResponse(parsed.error);
       }
 
       const created = await prisma.participant.createManyAndReturn({
@@ -116,16 +108,7 @@ export async function POST(request: Request) {
 
     const parsed = participantInputSchema.safeParse(body);
     if (!parsed.success) {
-      return Response.json(
-        {
-          error: "Données invalides",
-          issues: parsed.error.issues.map((issue) => ({
-            path: issue.path.join("."),
-            message: issue.message,
-          })),
-        },
-        { status: 400 }
-      );
+      return validationErrorResponse(parsed.error);
     }
 
     const participant = await prisma.participant.create({
@@ -150,12 +133,7 @@ export async function DELETE(request: Request) {
   if ("response" in auth) return auth.response;
 
   try {
-    let body: unknown = null;
-    try {
-      body = await request.json();
-    } catch {
-      body = null;
-    }
+    const body = await readJsonBody(request);
 
     const parsed = emptyTrashSchema.safeParse(body);
     if (!parsed.success) {

@@ -39,12 +39,12 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { NATIVE_SELECT_CLASS } from "@/components/participant-form-controls";
+import { NATIVE_SELECT_CLASS } from "@/components/shared/form-styles";
 import {
   GENDER_LABELS,
   RESIDENCE_LABELS,
   type ParticipantDTO,
-} from "@/lib/schemas/participant";
+} from "@/features/participants/schemas";
 import { formatUserDisplayName } from "@/lib/supabase/config";
 
 export interface ParticipantFilters {

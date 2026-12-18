@@ -2,7 +2,7 @@ import type { Prisma, Role } from "@/generated/prisma/client";
 import {
   genderSchema,
   residenceAreaSchema,
-} from "@/lib/schemas/participant";
+} from "@/features/participants/schemas";
 
 /**
  * Builds a Prisma `ParticipantWhereInput` from URL query parameters (`q`, `gender`, `residenceArea`, `consentGiven`).

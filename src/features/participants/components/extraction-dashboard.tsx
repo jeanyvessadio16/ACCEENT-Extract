@@ -15,7 +15,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { AppSidebarShell } from "@/components/app-sidebar-shell";
+import { AppSidebarShell } from "@/components/layout/app-sidebar-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,17 +25,17 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { ParticipantDialog } from "@/components/participant-dialog";
+import { ParticipantDialog } from "@/features/participants/components/participant-dialog";
 import {
   ParticipantsTable,
   type ParticipantFilters,
-} from "@/components/participants-table";
-import { ReviewTable, type ReviewRow } from "@/components/review-table";
+} from "@/features/participants/components/participants-table";
+import { ReviewTable, type ReviewRow } from "@/features/participants/components/review-table";
 import type { Role } from "@/generated/prisma/client";
 import type {
   ExtractedParticipant,
   ParticipantDTO,
-} from "@/lib/schemas/participant";
+} from "@/features/participants/schemas";
 
 type ActiveTab = "extract" | "list" | "trash";
 

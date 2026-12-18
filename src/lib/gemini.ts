@@ -2,7 +2,7 @@ import { GoogleGenAI } from "@google/genai";
 import {
   extractedParticipantSchema,
   type ExtractedParticipant,
-} from "@/lib/schemas/participant";
+} from "@/features/participants/schemas";
 
 const EXTRACTION_PROMPT = `Tu es un assistant spécialisé dans l'extraction OCR de fiches manuscrites de présence et de consentement (Consortium Jeunesse Sénégal / ACCEENT).
 

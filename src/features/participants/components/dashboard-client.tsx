@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { ExtractionDashboard } from "@/components/extraction-dashboard";
+import { ExtractionDashboard } from "@/features/participants/components/extraction-dashboard";
 import type { Role } from "@/generated/prisma/client";
 
 interface DashboardClientProps {

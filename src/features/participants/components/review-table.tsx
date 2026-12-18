@@ -44,14 +44,14 @@ import {
   BooleanSelect,
   GenderSelect,
   ResidenceSelect,
-} from "@/components/participant-form-controls";
+} from "@/features/participants/components/participant-form-controls";
 import {
   isValidEmailOrEmpty,
   normalizePhone,
   participantInputSchema,
   type ExtractedParticipant,
   type ParticipantInput,
-} from "@/lib/schemas/participant";
+} from "@/features/participants/schemas";
 
 export interface ReviewRow extends ExtractedParticipant {
   localId: string;

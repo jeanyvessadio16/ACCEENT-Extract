@@ -1,42 +1,28 @@
-import { z } from "zod";
-import { Prisma } from "@/generated/prisma/client";
+import { participantPatchSchema } from "@/features/participants/schemas";
+import type { Prisma } from "@/generated/prisma/client";
+import {
+  type IdRouteContext,
+  isPrismaNotFound,
+  parseUuidParam,
+  readJsonBody,
+  validationErrorResponse,
+} from "@/lib/api";
 import { prisma } from "@/lib/prisma";
-import { participantPatchSchema } from "@/lib/schemas/participant";
 import { requireAuth } from "@/lib/supabase/auth";
 
-const uuidSchema = z.uuid("Identifiant participant invalide");
-
-interface RouteContext {
-  params: Promise<{ id: string }>;
-}
-
-export async function PATCH(request: Request, context: RouteContext) {
+export async function PATCH(request: Request, context: IdRouteContext) {
   const auth = await requireAuth();
   if ("response" in auth) return auth.response;
 
   try {
     const { id } = await context.params;
-    const idCheck = uuidSchema.safeParse(id);
-    if (!idCheck.success) {
-      return Response.json(
-        { error: "Identifiant participant invalide." },
-        { status: 400 }
-      );
-    }
+    const idResult = parseUuidParam(id, "participant");
+    if ("response" in idResult) return idResult.response;
 
-    const body: unknown = await request.json();
+    const body = await readJsonBody(request);
     const parsed = participantPatchSchema.safeParse(body);
     if (!parsed.success) {
-      return Response.json(
-        {
-          error: "Données invalides",
-          issues: parsed.error.issues.map((issue) => ({
-            path: issue.path.join("."),
-            message: issue.message,
-          })),
-        },
-        { status: 400 }
-      );
+      return validationErrorResponse(parsed.error);
     }
 
     // Omit undefined fields so partial PATCH payloads never overwrite existing columns.
@@ -53,8 +39,8 @@ export async function PATCH(request: Request, context: RouteContext) {
 
     const where: Prisma.ParticipantWhereUniqueInput =
       auth.user.role === "ADMIN"
-        ? { id: idCheck.data, deletedAt: null }
-        : { id: idCheck.data, userId: auth.user.id, deletedAt: null };
+        ? { id: idResult.id, deletedAt: null }
+        : { id: idResult.id, userId: auth.user.id, deletedAt: null };
 
     const participant = await prisma.participant.update({
       where,
@@ -63,10 +49,7 @@ export async function PATCH(request: Request, context: RouteContext) {
 
     return Response.json({ participant });
   } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2025"
-    ) {
+    if (isPrismaNotFound(error)) {
       return Response.json(
         { error: "Participant introuvable." },
         { status: 404 }
@@ -80,27 +63,22 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 }
 
-export async function DELETE(request: Request, context: RouteContext) {
+export async function DELETE(request: Request, context: IdRouteContext) {
   const auth = await requireAuth();
   if ("response" in auth) return auth.response;
 
   try {
     const { id } = await context.params;
-    const idCheck = uuidSchema.safeParse(id);
-    if (!idCheck.success) {
-      return Response.json(
-        { error: "Identifiant participant invalide." },
-        { status: 400 }
-      );
-    }
+    const idResult = parseUuidParam(id, "participant");
+    if ("response" in idResult) return idResult.response;
 
     const permanent =
       new URL(request.url).searchParams.get("permanent") === "true";
 
     const ownerFilter =
       auth.user.role === "ADMIN"
-        ? { id: idCheck.data }
-        : { id: idCheck.data, userId: auth.user.id };
+        ? { id: idResult.id }
+        : { id: idResult.id, userId: auth.user.id };
 
     if (permanent) {
       await prisma.participant.delete({
@@ -116,10 +94,7 @@ export async function DELETE(request: Request, context: RouteContext) {
 
     return Response.json({ ok: true, softDeleted: true });
   } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2025"
-    ) {
+    if (isPrismaNotFound(error)) {
       return Response.json(
         { error: "Participant introuvable." },
         { status: 404 }

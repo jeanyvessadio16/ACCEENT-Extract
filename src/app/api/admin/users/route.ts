@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 import { z } from "zod";
+import { readJsonBody } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { deleteUserCompletely } from "@/lib/supabase/admin";
 import { requireAuth } from "@/lib/supabase/auth";
@@ -41,12 +42,7 @@ export async function DELETE(request: Request) {
   if ("response" in auth) return auth.response;
 
   try {
-    let body: unknown = null;
-    try {
-      body = await request.json();
-    } catch {
-      body = null;
-    }
+    const body = await readJsonBody(request);
 
     const parsed = bulkDeleteSchema.safeParse(body);
     if (!parsed.success) {

@@ -1,36 +1,76 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# ACCEENT Extraction
 
-## Getting Started
+Application web d'extraction OCR des **fiches de présence et de consentement** (Consortium Jeunesse Sénégal / ACCEENT) via Gemini, avec validation en ligne, persistance PostgreSQL (Supabase + Prisma 7), export Excel, authentification Supabase et contrôle d'accès par rôle (`ADMIN` / `AUTHOR`).
 
-First, run the development server:
+## Pile technique
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+- **Framework** : Next.js 16 (App Router, `cacheComponents`, `partialPrefetching`, React Compiler) & React 19
+- **Langage & Validation** : TypeScript, Zod 4
+- **UI & Styles** : Tailwind CSS 4, `shadcn/ui` (`@base-ui/react`), Lucide Icons
+- **Base de données & Auth** : Supabase Auth (`@supabase/ssr`, `@supabase/supabase-js`) & PostgreSQL via Prisma ORM 7 (`@prisma/adapter-pg`)
+- **OCR & Export** : `@google/genai`, `write-excel-file`
+
+## Structure du projet
+
+```text
+prisma/
+├── migrations/                  # Migrations SQL Prisma (PostgreSQL / Supabase)
+└── schema.prisma                # Modèles Participant, User et enum Role
+src/
+├── proxy.ts                     # Proxy Next.js 16 (rafraîchissement session & protection des routes)
+├── app/                         # Routes App Router uniquement (pages fines + API handlers)
+│   ├── page.tsx                 # Page d'accueil publique
+│   ├── login/ & signup/         # Authentification
+│   ├── auth/                    # Confirmation e-mail & déconnexion
+│   ├── dashboard/               # Redirection intelligente selon le rôle
+│   ├── author/                  # Espace Auteur
+│   ├── admin/                   # Espace Admin + /admin/users
+│   └── api/                     # Endpoints REST (/extract, /participants/*, /admin/users/*)
+├── features/                    # Code métier regroupé par domaine
+│   ├── auth/components/         # Formulaire d'authentification & client de connexion
+│   ├── participants/            # Extraction, révision, tableau, corbeille, schémas Zod & filtres Prisma
+│   └── admin/components/        # Gestion des utilisateurs et des rôles
+├── components/
+│   ├── ui/                      # Primitives shadcn/ui
+│   ├── layout/                  # Shell principal avec barre latérale responsive
+│   └── shared/                  # Helpers et composants génériques (chargement, styles de formulaires)
+└── lib/                         # Infrastructure transversale (Prisma, Gemini, helpers API, Supabase)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### Conventions d'architecture
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+- Garder `src/app/` fin : les pages vérifient la session/rôle et délèguent le rendu aux composants de `src/features/<domaine>/`.
+- Éviter les imports croisés entre domaines dans `src/features/` : placer les éléments réutilisables dans `src/components/shared/` ou `src/lib/`.
+- Ajouter de nouvelles primitives `shadcn/ui` via `pnpm dlx shadcn@latest add <composant>` (les alias de `components.json` sont conservés).
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Routes et rôles
 
-## Learn More
+| Route | Accès | Description |
+| --- | --- | --- |
+| `/` | Public | Page de présentation et aperçu de l'outil |
+| `/login`, `/signup` | Public | Connexion et création de compte (le 1er utilisateur créé devient `ADMIN`, les suivants `AUTHOR`) |
+| `/dashboard` | Authentifié | Redirige automatiquement vers `/admin` ou `/author` en conservant `?tab=` |
+| `/author` | `AUTHOR` | Extraction OCR, gestion et export de ses propres participants, corbeille personnelle |
+| `/admin` | `ADMIN` | Vue globale (`Tous` / `Mes participants`), gestion, export Excel et corbeille |
+| `/admin/users` | `ADMIN` | Attribution des rôles (`ADMIN` / `AUTHOR`) et suppression des comptes |
 
-To learn more about Next.js, take a look at the following resources:
+## Variables d'environnement requises
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Configurer ces variables dans `.env.local` (non versionné) :
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- `DATABASE_URL` : URL PostgreSQL (pooler) utilisée par Prisma Client
+- `DIRECT_URL` : URL PostgreSQL directe utilisée pour les migrations Prisma
+- `NEXT_PUBLIC_SUPABASE_URL` : URL du projet Supabase
+- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` : Clé publique (publishable) Supabase
+- `SUPABASE_SECRET_KEY` : Clé secrète serveur Supabase (suppression complète des comptes Auth)
+- `GEMINI_API_KEY` : Clé API Gemini pour l'extraction OCR (ou `GEMINI_MODEL` en option)
 
-## Deploy on Vercel
+## Commandes utiles
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```powershell
+pnpm dev                          # Serveur de développement
+pnpm exec tsc --noEmit            # Vérification TypeScript
+pnpm lint                         # Vérification ESLint
+pnpm build                        # Build de production Next.js
+pnpm exec prisma migrate deploy   # Appliquer les migrations en base
+```

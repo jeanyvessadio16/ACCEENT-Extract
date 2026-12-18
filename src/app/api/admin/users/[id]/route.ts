@@ -1,33 +1,28 @@
 import { z } from "zod";
-import { Prisma } from "@/generated/prisma/client";
+import {
+  type IdRouteContext,
+  isPrismaNotFound,
+  parseUuidParam,
+  readJsonBody,
+} from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { deleteUserCompletely } from "@/lib/supabase/admin";
 import { requireAuth } from "@/lib/supabase/auth";
 
-const uuidSchema = z.uuid("Identifiant utilisateur invalide");
 const patchRoleSchema = z.object({
   role: z.enum(["ADMIN", "AUTHOR"]),
 });
 
-interface RouteContext {
-  params: Promise<{ id: string }>;
-}
-
-export async function PATCH(request: Request, context: RouteContext) {
+export async function PATCH(request: Request, context: IdRouteContext) {
   const auth = await requireAuth(["ADMIN"]);
   if ("response" in auth) return auth.response;
 
   try {
     const { id } = await context.params;
-    const idCheck = uuidSchema.safeParse(id);
-    if (!idCheck.success) {
-      return Response.json(
-        { error: "Identifiant utilisateur invalide." },
-        { status: 400 }
-      );
-    }
+    const idResult = parseUuidParam(id, "utilisateur");
+    if ("response" in idResult) return idResult.response;
 
-    const body: unknown = await request.json();
+    const body = await readJsonBody(request);
     const parsed = patchRoleSchema.safeParse(body);
     if (!parsed.success) {
       return Response.json(
@@ -36,7 +31,7 @@ export async function PATCH(request: Request, context: RouteContext) {
       );
     }
 
-    if (idCheck.data === auth.user.id && parsed.data.role !== "ADMIN") {
+    if (idResult.id === auth.user.id && parsed.data.role !== "ADMIN") {
       return Response.json(
         {
           error:
@@ -47,7 +42,7 @@ export async function PATCH(request: Request, context: RouteContext) {
     }
 
     const user = await prisma.user.update({
-      where: { id: idCheck.data },
+      where: { id: idResult.id },
       data: { role: parsed.data.role },
       select: {
         id: true,
@@ -61,10 +56,7 @@ export async function PATCH(request: Request, context: RouteContext) {
 
     return Response.json({ user });
   } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2025"
-    ) {
+    if (isPrismaNotFound(error)) {
       return Response.json(
         { error: "Utilisateur introuvable." },
         { status: 404 }
@@ -78,21 +70,16 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 }
 
-export async function DELETE(_request: Request, context: RouteContext) {
+export async function DELETE(_request: Request, context: IdRouteContext) {
   const auth = await requireAuth(["ADMIN"]);
   if ("response" in auth) return auth.response;
 
   try {
     const { id } = await context.params;
-    const idCheck = uuidSchema.safeParse(id);
-    if (!idCheck.success) {
-      return Response.json(
-        { error: "Identifiant utilisateur invalide." },
-        { status: 400 }
-      );
-    }
+    const idResult = parseUuidParam(id, "utilisateur");
+    if ("response" in idResult) return idResult.response;
 
-    if (idCheck.data === auth.user.id) {
+    if (idResult.id === auth.user.id) {
       return Response.json(
         { error: "Vous ne pouvez pas supprimer votre propre compte." },
         { status: 400 }
@@ -100,7 +87,7 @@ export async function DELETE(_request: Request, context: RouteContext) {
     }
 
     const exists = await prisma.user.findUnique({
-      where: { id: idCheck.data },
+      where: { id: idResult.id },
       select: { id: true },
     });
 
@@ -111,7 +98,7 @@ export async function DELETE(_request: Request, context: RouteContext) {
       );
     }
 
-    await deleteUserCompletely(idCheck.data);
+    await deleteUserCompletely(idResult.id);
 
     return Response.json({ ok: true });
   } catch (error) {

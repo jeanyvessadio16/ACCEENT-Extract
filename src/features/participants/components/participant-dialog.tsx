@@ -18,14 +18,14 @@ import {
   BooleanSelect,
   GenderSelect,
   ResidenceSelect,
-} from "@/components/participant-form-controls";
+} from "@/features/participants/components/participant-form-controls";
 import {
   participantInputSchema,
   type Gender,
   type ParticipantDTO,
   type ParticipantInput,
   type ResidenceArea,
-} from "@/lib/schemas/participant";
+} from "@/features/participants/schemas";
 
 interface ParticipantDialogProps {
   open: boolean;

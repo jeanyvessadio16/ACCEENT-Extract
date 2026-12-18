@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { Loader2 } from "lucide-react";
-import { AdminUsersTable } from "@/components/admin-users-table";
-import { AppSidebarShell } from "@/components/app-sidebar-shell";
+import { AppSidebarShell } from "@/components/layout/app-sidebar-shell";
+import { PageLoading } from "@/components/shared/page-loading";
+import { AdminUsersTable } from "@/features/admin/components/admin-users-table";
 import { prisma } from "@/lib/prisma";
 import { getAppUser } from "@/lib/supabase/auth";
 
@@ -47,12 +47,7 @@ async function ProtectedAdminUsers() {
 export default function AdminUsersPage() {
   return (
     <Suspense
-      fallback={
-        <div className="flex min-h-screen items-center justify-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" />
-          Chargement de l&apos;administration...
-        </div>
-      }
+      fallback={<PageLoading message="Chargement de l'administration..." />}
     >
       <ProtectedAdminUsers />
     </Suspense>
