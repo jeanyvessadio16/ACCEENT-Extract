@@ -5,20 +5,25 @@ import { createClient } from "@/lib/supabase/server";
 export interface AuthUser {
   id: string;
   email: string | null;
-  fullName: string | null;
+  firstName: string | null;
+  lastName: string | null;
 }
 
 export interface AppUser {
   id: string;
   email: string;
-  fullName: string | null;
+  firstName: string | null;
+  lastName: string | null;
   role: Role;
 }
 
-function readOptionalFullName(claims: Record<string, unknown>): string | null {
+function readOptionalMetadataString(
+  claims: Record<string, unknown>,
+  key: string
+): string | null {
   const meta = claims.user_metadata;
   if (typeof meta !== "object" || meta === null) return null;
-  const raw = (meta as Record<string, unknown>).full_name;
+  const raw = (meta as Record<string, unknown>)[key];
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
   return trimmed.length > 0 ? trimmed : null;
@@ -40,7 +45,8 @@ export async function getAuthUser(): Promise<AuthUser | null> {
   return {
     id: data.claims.sub,
     email: typeof claims.email === "string" ? claims.email : null,
-    fullName: readOptionalFullName(claims),
+    firstName: readOptionalMetadataString(claims, "first_name"),
+    lastName: readOptionalMetadataString(claims, "last_name"),
   };
 }
 
@@ -55,24 +61,35 @@ export async function getAppUser(): Promise<AppUser | null> {
     return null;
   }
 
+  const selectFields = {
+    id: true,
+    email: true,
+    firstName: true,
+    lastName: true,
+    role: true,
+  } as const;
+
   const existing = await prisma.user.findUnique({
     where: { id: authUser.id },
-    select: { id: true, email: true, fullName: true, role: true },
+    select: selectFields,
   });
 
   if (existing) {
     const emailChanged = existing.email !== authUser.email;
-    const shouldPopulateName =
-      existing.fullName === null && authUser.fullName !== null;
+    const shouldPopulateFirst =
+      existing.firstName === null && authUser.firstName !== null;
+    const shouldPopulateLast =
+      existing.lastName === null && authUser.lastName !== null;
 
-    if (emailChanged || shouldPopulateName) {
+    if (emailChanged || shouldPopulateFirst || shouldPopulateLast) {
       return prisma.user.update({
         where: { id: existing.id },
         data: {
           ...(emailChanged ? { email: authUser.email } : {}),
-          ...(shouldPopulateName ? { fullName: authUser.fullName } : {}),
+          ...(shouldPopulateFirst ? { firstName: authUser.firstName } : {}),
+          ...(shouldPopulateLast ? { lastName: authUser.lastName } : {}),
         },
-        select: { id: true, email: true, fullName: true, role: true },
+        select: selectFields,
       });
     }
 
@@ -87,10 +104,11 @@ export async function getAppUser(): Promise<AppUser | null> {
       data: {
         id: authUser.id,
         email: authUser.email,
-        fullName: authUser.fullName,
+        firstName: authUser.firstName,
+        lastName: authUser.lastName,
         role: assignedRole,
       },
-      select: { id: true, email: true, fullName: true, role: true },
+      select: selectFields,
     });
   } catch (error) {
     if (
@@ -99,7 +117,7 @@ export async function getAppUser(): Promise<AppUser | null> {
     ) {
       return prisma.user.findUnique({
         where: { id: authUser.id },
-        select: { id: true, email: true, fullName: true, role: true },
+        select: selectFields,
       });
     }
     throw error;

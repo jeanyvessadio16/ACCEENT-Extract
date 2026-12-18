@@ -25,7 +25,8 @@ import type { Role } from "@/generated/prisma/client";
 interface AdminUserDTO {
   id: string;
   email: string;
-  fullName: string | null;
+  firstName: string | null;
+  lastName: string | null;
   role: Role;
   createdAt: string;
 }
@@ -180,7 +181,8 @@ export function AdminUsersTable({ currentUserId }: AdminUsersTableProps) {
               <Table>
                 <TableHeader>
                   <TableRow className="bg-muted/40">
-                    <TableHead>Nom complet</TableHead>
+                    <TableHead>Prénom</TableHead>
+                    <TableHead>Nom</TableHead>
                     <TableHead>E-mail</TableHead>
                     <TableHead className="w-44">Rôle</TableHead>
                     <TableHead className="w-36">Inscrit le</TableHead>
@@ -194,9 +196,12 @@ export function AdminUsersTable({ currentUserId }: AdminUsersTableProps) {
                       <TableRow key={u.id}>
                         <TableCell className="font-medium">
                           <div className="flex items-center gap-2">
-                            <span>{u.fullName ?? "—"}</span>
+                            <span>{u.firstName ?? "—"}</span>
                             {isSelf && <Badge variant="outline">Vous</Badge>}
                           </div>
+                        </TableCell>
+                        <TableCell className="font-medium">
+                          {u.lastName ?? "—"}
                         </TableCell>
                         <TableCell className="text-sm">{u.email}</TableCell>
                         <TableCell>

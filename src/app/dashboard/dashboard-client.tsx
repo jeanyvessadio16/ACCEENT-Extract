@@ -6,13 +6,15 @@ import type { Role } from "@/generated/prisma/client";
 
 interface DashboardClientProps {
   userEmail: string;
-  userFullName: string | null;
+  userFirstName: string | null;
+  userLastName: string | null;
   userRole: Role;
 }
 
 export function DashboardClient({
   userEmail,
-  userFullName,
+  userFirstName,
+  userLastName,
   userRole,
 }: DashboardClientProps) {
   const searchParams = useSearchParams();
@@ -23,7 +25,8 @@ export function DashboardClient({
       key={tab}
       initialTab={tab}
       userEmail={userEmail}
-      userFullName={userFullName}
+      userFirstName={userFirstName}
+      userLastName={userLastName}
       userRole={userRole}
     />
   );

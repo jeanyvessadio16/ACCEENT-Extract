@@ -20,7 +20,8 @@ async function ProtectedDashboard() {
   return (
     <DashboardClient
       userEmail={user.email}
-      userFullName={user.fullName}
+      userFirstName={user.firstName}
+      userLastName={user.lastName}
       userRole={user.role}
     />
   );

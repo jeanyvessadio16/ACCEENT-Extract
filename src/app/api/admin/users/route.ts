@@ -13,7 +13,8 @@ export async function GET() {
       select: {
         id: true,
         email: true,
-        fullName: true,
+        firstName: true,
+        lastName: true,
         role: true,
         createdAt: true,
       },

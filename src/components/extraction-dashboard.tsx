@@ -36,6 +36,7 @@ import {
 } from "@/components/participants-table";
 import { ReviewTable, type ReviewRow } from "@/components/review-table";
 import type { Role } from "@/generated/prisma/client";
+import { formatUserDisplayName } from "@/lib/supabase/config";
 import type {
   ExtractedParticipant,
   ParticipantDTO,
@@ -69,18 +70,24 @@ function buildQueryString(filters: ParticipantFilters): string {
 interface ExtractionDashboardProps {
   initialTab?: ActiveTab;
   userEmail?: string | null;
-  userFullName?: string | null;
+  userFirstName?: string | null;
+  userLastName?: string | null;
   userRole?: Role;
 }
 
 export function ExtractionDashboard({
   initialTab = "extract",
   userEmail,
-  userFullName,
+  userFirstName,
+  userLastName,
   userRole = "AUTHOR",
 }: ExtractionDashboardProps) {
   const isAdmin = userRole === "ADMIN";
-  const displayUser = userFullName ?? userEmail;
+  const displayUser = formatUserDisplayName({
+    firstName: userFirstName,
+    lastName: userLastName,
+    email: userEmail,
+  });
   const router = useRouter();
   const [activeTab, setActiveTab] = React.useState<ActiveTab>(initialTab);
   const [isSigningOut, setIsSigningOut] = React.useState(false);

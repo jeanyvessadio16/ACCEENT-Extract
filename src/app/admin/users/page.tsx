@@ -7,6 +7,7 @@ import { AdminUsersTable } from "@/components/admin-users-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getAppUser } from "@/lib/supabase/auth";
+import { formatUserDisplayName } from "@/lib/supabase/config";
 
 export const metadata: Metadata = {
   title: "Utilisateurs — Administration ACCEENT",
@@ -41,7 +42,7 @@ async function ProtectedAdminUsers() {
                 <Badge>Admin</Badge>
               </div>
               <p className="text-xs text-muted-foreground">
-                {user.fullName ?? user.email}
+                {formatUserDisplayName(user)}
               </p>
             </div>
           </div>

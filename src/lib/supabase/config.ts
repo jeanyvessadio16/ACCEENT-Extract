@@ -43,3 +43,15 @@ export function sanitizeNextPath(
   }
   return trimmed;
 }
+
+export function formatUserDisplayName(user: {
+  firstName?: string | null;
+  lastName?: string | null;
+  email?: string | null;
+}): string | null {
+  const name = [user.firstName, user.lastName]
+    .map((part) => part?.trim())
+    .filter(Boolean)
+    .join(" ");
+  return name || user.email || null;
+}

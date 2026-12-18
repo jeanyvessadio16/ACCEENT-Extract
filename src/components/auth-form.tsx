@@ -57,7 +57,8 @@ export function AuthForm({ mode, nextPath, initialError }: AuthFormProps) {
   const isSignup = mode === "signup";
   const safeNext = sanitizeNextPath(nextPath, "/dashboard");
 
-  const [fullName, setFullName] = React.useState("");
+  const [firstName, setFirstName] = React.useState("");
+  const [lastName, setLastName] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [confirmPassword, setConfirmPassword] = React.useState("");
@@ -90,13 +91,18 @@ export function AuthForm({ mode, nextPath, initialError }: AuthFormProps) {
       const supabase = createClient();
 
       if (isSignup) {
-        const trimmedName = fullName.trim();
+        const trimmedFirst = firstName.trim();
+        const trimmedLast = lastName.trim();
+        const metadata = {
+          ...(trimmedFirst ? { first_name: trimmedFirst } : {}),
+          ...(trimmedLast ? { last_name: trimmedLast } : {}),
+        };
         const { data, error: signUpError } = await supabase.auth.signUp({
           email: trimmedEmail,
           password,
           options: {
             emailRedirectTo: `${window.location.origin}/auth/confirm`,
-            ...(trimmedName ? { data: { full_name: trimmedName } } : {}),
+            ...(Object.keys(metadata).length > 0 ? { data: metadata } : {}),
           },
         });
 
@@ -196,18 +202,31 @@ export function AuthForm({ mode, nextPath, initialError }: AuthFormProps) {
               )}
 
               {isSignup && (
-                <div className="space-y-1.5">
-                  <Label htmlFor="auth-fullname">Nom complet (optionnel)</Label>
-                  <div className="relative">
-                    <User className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="auth-firstname">Prénom (optionnel)</Label>
+                    <div className="relative">
+                      <User className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        id="auth-firstname"
+                        type="text"
+                        autoComplete="given-name"
+                        value={firstName}
+                        onChange={(e) => setFirstName(e.target.value)}
+                        placeholder="Ex. Awa"
+                        className="pl-8"
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="auth-lastname">Nom (optionnel)</Label>
                     <Input
-                      id="auth-fullname"
+                      id="auth-lastname"
                       type="text"
-                      autoComplete="name"
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder="Ex. Awa Diop"
-                      className="pl-8"
+                      autoComplete="family-name"
+                      value={lastName}
+                      onChange={(e) => setLastName(e.target.value)}
+                      placeholder="Ex. Diop"
                     />
                   </div>
                 </div>
