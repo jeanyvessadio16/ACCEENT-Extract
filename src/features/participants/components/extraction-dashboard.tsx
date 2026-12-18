@@ -25,6 +25,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { AssistantChat } from "@/features/assistant/components/assistant-chat";
 import { ParticipantDialog } from "@/features/participants/components/participant-dialog";
 import {
   ParticipantsTable,
@@ -37,7 +38,7 @@ import type {
   ParticipantDTO,
 } from "@/features/participants/schemas";
 
-type ActiveTab = "extract" | "list" | "trash";
+type ActiveTab = "extract" | "list" | "trash" | "assistant";
 
 interface BannerMessage {
   type: "success" | "error";
@@ -269,6 +270,11 @@ export function ExtractionDashboard({
       title: "Corbeille",
       subtitle: "Restaurez un participant ou supprimez-le définitivement.",
     },
+    assistant: {
+      title: "Assistant IA",
+      subtitle:
+        "Posez des questions sur vos participants, les statistiques ou l'utilisation de l'outil.",
+    },
   };
 
   return (
@@ -309,7 +315,7 @@ export function ExtractionDashboard({
         </>
       }
     >
-      {!isTrashTab && (
+      {!isTrashTab && activeTab !== "assistant" && (
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Card size="sm">
             <CardHeader>
@@ -496,6 +502,15 @@ export function ExtractionDashboard({
               />
             )}
           </div>
+        ) : activeTab === "assistant" ? (
+          <AssistantChat
+            isAdmin={isAdmin}
+            scope={filters.scope}
+            onScopeChange={(scope) =>
+              setFilters((prev) => ({ ...prev, scope }))
+            }
+            activeCount={activeCount}
+          />
         ) : (
           <ParticipantsTable
             participants={participants}

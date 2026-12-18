@@ -8,6 +8,7 @@ import {
   Loader2,
   LogOut,
   Menu,
+  MessageSquareText,
   ScanText,
   Shield,
   Sparkles,
@@ -20,12 +21,19 @@ import { Button } from "@/components/ui/button";
 import type { Role } from "@/generated/prisma/client";
 import { formatUserDisplayName } from "@/lib/supabase/config";
 
-export type SidebarNavKey = "extract" | "list" | "trash" | "admin-users";
+export type SidebarNavKey =
+  | "extract"
+  | "list"
+  | "trash"
+  | "assistant"
+  | "admin-users";
 
 interface AppSidebarShellProps {
   activeNav: SidebarNavKey;
   basePath?: "/admin" | "/author";
-  onSelectDashboardTab?: (tab: "extract" | "list" | "trash") => void;
+  onSelectDashboardTab?: (
+    tab: "extract" | "list" | "trash" | "assistant"
+  ) => void;
   activeCount?: number;
   trashCount?: number;
   userEmail?: string | null;
@@ -80,7 +88,7 @@ export function AppSidebarShell({
   const initials = getUserInitials(userFirstName, userLastName, userEmail);
 
   const navItems: Array<{
-    key: "extract" | "list" | "trash";
+    key: "extract" | "list" | "trash" | "assistant";
     label: string;
     icon: typeof Sparkles;
     badge?: number;
@@ -97,6 +105,11 @@ export function AppSidebarShell({
       label: "Corbeille",
       icon: Trash2,
       badge: trashCount,
+    },
+    {
+      key: "assistant",
+      label: "Assistant IA",
+      icon: MessageSquareText,
     },
   ];
 

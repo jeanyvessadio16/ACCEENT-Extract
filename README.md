@@ -26,9 +26,10 @@ src/
 │   │   ├── dashboard/           # Redirection intelligente selon le rôle (/dashboard)
 │   │   ├── author/              # Espace Auteur (/author)
 │   │   └── admin/               # Espace Admin (/admin) + /admin/users
-│   └── api/                     # Endpoints REST (/extract, /participants/*, /admin/users/*)
+│   └── api/                     # Endpoints REST (/extract, /assistant, /participants/*, /admin/users/*)
 ├── features/                    # Code métier regroupé par domaine
 │   ├── auth/components/         # Formulaire d'authentification & client de connexion
+│   ├── assistant/               # Assistant IA Gemini (chat & contexte métier sécurisé par rôle)
 │   ├── participants/            # Extraction, révision, tableau, corbeille, schémas Zod & filtres Prisma
 │   └── admin/components/        # Gestion des utilisateurs et des rôles
 ├── components/

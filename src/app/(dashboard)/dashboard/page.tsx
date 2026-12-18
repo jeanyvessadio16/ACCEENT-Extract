@@ -17,7 +17,11 @@ async function DashboardRedirect({
   const user = await getAppUser();
   const resolved = await searchParams;
   const tab =
-    resolved.tab === "list" || resolved.tab === "trash" ? resolved.tab : null;
+    resolved.tab === "list" ||
+    resolved.tab === "trash" ||
+    resolved.tab === "assistant"
+      ? resolved.tab
+      : null;
   const suffix = tab ? `?tab=${tab}` : "";
 
   if (!user) {

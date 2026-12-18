@@ -26,7 +26,9 @@ export function DashboardClient({
       ? "list"
       : tabParam === "trash"
         ? "trash"
-        : "extract";
+        : tabParam === "assistant"
+          ? "assistant"
+          : "extract";
 
   return (
     <ExtractionDashboard
