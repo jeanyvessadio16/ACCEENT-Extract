@@ -64,7 +64,9 @@ interface ParticipantsTableProps {
   onDeleted: () => Promise<void> | void;
   onRestored?: () => Promise<void> | void;
   onPermanentDeleted?: () => Promise<void> | void;
+  onDeletedAll?: (count: number) => Promise<void> | void;
   onEmptiedTrash?: (count: number) => Promise<void> | void;
+  totalCount?: number;
   exportHref: string;
   isAdmin?: boolean;
   canDelete?: boolean;
@@ -97,7 +99,9 @@ export function ParticipantsTable({
   onDeleted,
   onRestored,
   onPermanentDeleted,
+  onDeletedAll,
   onEmptiedTrash,
+  totalCount,
   exportHref,
   isAdmin = false,
   canDelete = true,
@@ -116,7 +120,16 @@ export function ParticipantsTable({
   const [isEmptying, setIsEmptying] = React.useState(false);
   const [emptyError, setEmptyError] = React.useState<string | null>(null);
 
+  const [deleteAllOpen, setDeleteAllOpen] = React.useState(false);
+  const [deleteAllConfirmText, setDeleteAllConfirmText] = React.useState("");
+  const [isDeletingAll, setIsDeletingAll] = React.useState(false);
+  const [deleteAllError, setDeleteAllError] = React.useState<string | null>(
+    null
+  );
+
   const showOwnerColumn = isAdmin && filters.scope !== "mine";
+  const isMineScope = filters.scope === "mine";
+  const bulkActiveCount = totalCount ?? participants.length;
 
   const hasActiveFilters =
     filters.q.trim().length > 0 ||
@@ -212,6 +225,44 @@ export function ParticipantsTable({
     }
   }
 
+  async function confirmDeleteAll() {
+    if (deleteAllConfirmText.trim().toUpperCase() !== "SUPPRIMER") {
+      setDeleteAllError("Veuillez taper SUPPRIMER pour confirmer.");
+      return;
+    }
+
+    setIsDeletingAll(true);
+    setDeleteAllError(null);
+    try {
+      const scopeQuery = isMineScope ? "?scope=mine" : "";
+      const response = await fetch(`/api/participants${scopeQuery}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm: "SUPPRIMER" }),
+      });
+
+      const data = (await response.json()) as {
+        deletedCount?: number;
+        error?: string;
+      };
+      if (!response.ok) {
+        throw new Error(
+          data.error ?? "Impossible de supprimer les participants."
+        );
+      }
+
+      setDeleteAllOpen(false);
+      setDeleteAllConfirmText("");
+      await onDeletedAll?.(data.deletedCount ?? bulkActiveCount);
+    } catch (err) {
+      setDeleteAllError(
+        err instanceof Error ? err.message : "Erreur lors de la suppression."
+      );
+    } finally {
+      setIsDeletingAll(false);
+    }
+  }
+
   return (
     <>
       <Card>
@@ -231,7 +282,7 @@ export function ParticipantsTable({
                   : "Gérez votre espace indépendant : recherchez, modifiez, mettez à la corbeille ou exportez vos participants vers Excel."}
             </CardDescription>
           </div>
-          <CardAction>
+          <CardAction className="flex flex-wrap items-center justify-end gap-2">
             {isTrash ? (
               <Button
                 type="button"
@@ -248,15 +299,35 @@ export function ParticipantsTable({
                 Vider la corbeille
               </Button>
             ) : (
-              <Button
-                variant="outline"
-                size="sm"
-                nativeButton={false}
-                render={<a href={exportHref} download />}
-              >
-                <Download className="size-4" />
-                Exporter (.xlsx)
-              </Button>
+              <>
+                {isAdmin && canDelete && (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    disabled={
+                      isLoading || bulkActiveCount === 0 || isDeletingAll
+                    }
+                    onClick={() => {
+                      setDeleteAllConfirmText("");
+                      setDeleteAllError(null);
+                      setDeleteAllOpen(true);
+                    }}
+                  >
+                    <Trash2 className="size-4" />
+                    Supprimer tous les participants
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  nativeButton={false}
+                  render={<a href={exportHref} download />}
+                >
+                  <Download className="size-4" />
+                  Exporter (.xlsx)
+                </Button>
+              </>
             )}
           </CardAction>
         </CardHeader>
@@ -663,6 +734,102 @@ export function ParticipantsTable({
             >
               {isEmptying && <Loader2 className="size-4 animate-spin" />}
               Vider la corbeille
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Bulk soft-delete active participants confirmation (ADMIN) */}
+      <Dialog
+        open={deleteAllOpen}
+        onOpenChange={(open) => {
+          if (!open && !isDeletingAll) setDeleteAllOpen(false);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-destructive">
+              <AlertTriangle className="size-5 shrink-0" />
+              {isMineScope
+                ? "Supprimer tous vos participants ?"
+                : "Supprimer tous les participants ?"}
+            </DialogTitle>
+            <DialogDescription>
+              {isMineScope ? (
+                <>
+                  Vous allez déplacer vos{" "}
+                  <span className="font-medium text-foreground">
+                    {bulkActiveCount} participant(s)
+                  </span>{" "}
+                  actif(s) dans la corbeille. Vous pourrez les restaurer
+                  ultérieurement depuis la corbeille.
+                </>
+              ) : (
+                <>
+                  Vous allez déplacer tous les{" "}
+                  <span className="font-medium text-foreground">
+                    {bulkActiveCount} participant(s)
+                  </span>{" "}
+                  actif(s) (y compris ceux ajoutés par les autres utilisateurs)
+                  dans la corbeille. Vous pourrez les restaurer ultérieurement.
+                  Pour ne supprimer que les vôtres, sélectionnez d&apos;abord «
+                  Mes participants ».
+                </>
+              )}
+            </DialogDescription>
+          </DialogHeader>
+
+          {hasActiveFilters && bulkActiveCount !== participants.length && (
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+              Attention : des filtres sont actifs ({participants.length}{" "}
+              affiché(s)), mais les {bulkActiveCount} participant(s) de cette
+              vue seront déplacés dans la corbeille.
+            </div>
+          )}
+
+          <div className="space-y-2">
+            {deleteAllError && (
+              <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                {deleteAllError}
+              </div>
+            )}
+            <Label htmlFor="delete-all-participants-confirm">
+              Tapez{" "}
+              <span className="font-mono font-semibold">SUPPRIMER</span> pour
+              confirmer
+            </Label>
+            <Input
+              id="delete-all-participants-confirm"
+              value={deleteAllConfirmText}
+              onChange={(e) => {
+                setDeleteAllConfirmText(e.target.value);
+                setDeleteAllError(null);
+              }}
+              placeholder="SUPPRIMER"
+              autoComplete="off"
+            />
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDeleteAllOpen(false)}
+              disabled={isDeletingAll}
+            >
+              Annuler
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={confirmDeleteAll}
+              disabled={
+                isDeletingAll ||
+                deleteAllConfirmText.trim().toUpperCase() !== "SUPPRIMER"
+              }
+            >
+              {isDeletingAll && <Loader2 className="size-4 animate-spin" />}
+              Supprimer tout
             </Button>
           </DialogFooter>
         </DialogContent>

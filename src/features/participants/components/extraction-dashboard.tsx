@@ -502,6 +502,7 @@ export function ExtractionDashboard({
             isLoading={isLoadingList}
             filters={filters}
             onFiltersChange={setFilters}
+            totalCount={isTrashTab ? trashCount : activeCount}
             exportHref={exportHref}
             isAdmin={isAdmin}
             canDelete={true}
@@ -528,6 +529,13 @@ export function ExtractionDashboard({
               setBanner({
                 type: "success",
                 text: "Participant supprimé définitivement.",
+              });
+              await fetchParticipants();
+            }}
+            onDeletedAll={async (count) => {
+              setBanner({
+                type: "success",
+                text: `${count} participant(s) déplacé(s) dans la corbeille.`,
               });
               await fetchParticipants();
             }}

@@ -12,8 +12,8 @@ import { readJsonBody, validationErrorResponse } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/supabase/auth";
 
-const emptyTrashSchema = z.object({
-  confirm: z.literal("VIDER"),
+const bulkDeleteSchema = z.object({
+  confirm: z.enum(["VIDER", "SUPPRIMER"]),
 });
 
 export async function GET(request: Request) {
@@ -135,19 +135,46 @@ export async function DELETE(request: Request) {
   try {
     const body = await readJsonBody(request);
 
-    const parsed = emptyTrashSchema.safeParse(body);
+    const parsed = bulkDeleteSchema.safeParse(body);
     if (!parsed.success) {
       return Response.json(
-        { error: "Confirmation invalide. Tapez VIDER pour confirmer." },
+        {
+          error:
+            "Confirmation invalide. Tapez VIDER pour vider la corbeille ou SUPPRIMER pour supprimer les participants.",
+        },
         { status: 400 }
       );
     }
 
     const { searchParams } = new URL(request.url);
+    const scopeParam = searchParams.get("scope");
+
+    if (parsed.data.confirm === "SUPPRIMER") {
+      if (auth.user.role !== "ADMIN") {
+        return Response.json(
+          { error: "Accès réservé aux administrateurs." },
+          { status: 403 }
+        );
+      }
+
+      const where = applyOwnershipFilter(
+        { deletedAt: null },
+        auth.user,
+        scopeParam
+      );
+
+      const { count } = await prisma.participant.updateMany({
+        where,
+        data: { deletedAt: new Date() },
+      });
+
+      return Response.json({ ok: true, deletedCount: count, softDeleted: true });
+    }
+
     const where = applyOwnershipFilter(
       { deletedAt: { not: null } },
       auth.user,
-      searchParams.get("scope")
+      scopeParam
     );
 
     const { count } = await prisma.participant.deleteMany({ where });
@@ -156,7 +183,7 @@ export async function DELETE(request: Request) {
   } catch (error) {
     console.error("[DELETE /api/participants]", error);
     return Response.json(
-      { error: "Impossible de vider la corbeille." },
+      { error: "Impossible de supprimer les participants." },
       { status: 500 }
     );
   }
