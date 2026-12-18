@@ -44,7 +44,9 @@ export async function updateSession(request: NextRequest) {
   }
 
   if (
-    (pathname.startsWith("/dashboard") || pathname.startsWith("/admin")) &&
+    (pathname.startsWith("/dashboard") ||
+      pathname.startsWith("/admin") ||
+      pathname.startsWith("/author")) &&
     !isAuthenticated
   ) {
     const loginUrl = request.nextUrl.clone();

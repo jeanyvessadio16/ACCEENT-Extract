@@ -2,42 +2,46 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { Loader2 } from "lucide-react";
-import { DashboardClient } from "@/app/dashboard/dashboard-client";
 import { getAppUser } from "@/lib/supabase/auth";
 
 export const metadata: Metadata = {
-  title: "Tableau de bord — ACCEENT Extraction",
-  description:
-    "Importez vos fiches de présence, vérifiez les participants extraits et exportez en Excel.",
+  title: "Redirection — ACCEENT Extraction",
+  description: "Redirection vers votre espace ACCEENT.",
 };
 
-async function ProtectedDashboard() {
+async function DashboardRedirect({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>;
+}) {
   const user = await getAppUser();
+  const resolved = await searchParams;
+  const tab =
+    resolved.tab === "list" || resolved.tab === "trash" ? resolved.tab : null;
+  const suffix = tab ? `?tab=${tab}` : "";
+
   if (!user) {
-    redirect("/login");
+    return redirect(`/login?next=${encodeURIComponent(`/dashboard${suffix}`)}`);
   }
 
-  return (
-    <DashboardClient
-      userEmail={user.email}
-      userFirstName={user.firstName}
-      userLastName={user.lastName}
-      userRole={user.role}
-    />
-  );
+  return redirect(`${user.role === "ADMIN" ? "/admin" : "/author"}${suffix}`);
 }
 
-export default function DashboardPage() {
+export default function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>;
+}) {
   return (
     <Suspense
       fallback={
         <div className="flex min-h-screen items-center justify-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="size-4 animate-spin" />
-          Chargement du tableau de bord...
+          Redirection vers votre espace...
         </div>
       }
     >
-      <ProtectedDashboard />
+      <DashboardRedirect searchParams={searchParams} />
     </Suspense>
   );
 }

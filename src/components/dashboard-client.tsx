@@ -9,6 +9,7 @@ interface DashboardClientProps {
   userFirstName: string | null;
   userLastName: string | null;
   userRole: Role;
+  basePath?: "/admin" | "/author";
 }
 
 export function DashboardClient({
@@ -16,6 +17,7 @@ export function DashboardClient({
   userFirstName,
   userLastName,
   userRole,
+  basePath,
 }: DashboardClientProps) {
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
@@ -30,6 +32,7 @@ export function DashboardClient({
     <ExtractionDashboard
       key={tab}
       initialTab={tab}
+      basePath={basePath}
       userEmail={userEmail}
       userFirstName={userFirstName}
       userLastName={userLastName}

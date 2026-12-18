@@ -24,6 +24,7 @@ export type SidebarNavKey = "extract" | "list" | "trash" | "admin-users";
 
 interface AppSidebarShellProps {
   activeNav: SidebarNavKey;
+  basePath?: "/admin" | "/author";
   onSelectDashboardTab?: (tab: "extract" | "list" | "trash") => void;
   activeCount?: number;
   trashCount?: number;
@@ -52,6 +53,7 @@ function getUserInitials(
 
 export function AppSidebarShell({
   activeNav,
+  basePath,
   onSelectDashboardTab,
   activeCount,
   trashCount,
@@ -69,6 +71,7 @@ export function AppSidebarShell({
   const [isSigningOut, setIsSigningOut] = React.useState(false);
 
   const isAdmin = userRole === "ADMIN";
+  const resolvedBasePath = basePath ?? (isAdmin ? "/admin" : "/author");
   const displayName = formatUserDisplayName({
     firstName: userFirstName,
     lastName: userLastName,
@@ -198,7 +201,7 @@ export function AppSidebarShell({
               return (
                 <Link
                   key={item.key}
-                  href={`/dashboard?tab=${item.key}`}
+                  href={`${resolvedBasePath}?tab=${item.key}`}
                   onClick={() => setMobileOpen(false)}
                   className={itemClasses}
                 >

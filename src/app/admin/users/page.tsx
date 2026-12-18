@@ -18,7 +18,7 @@ async function ProtectedAdminUsers() {
     redirect("/login?next=/admin/users");
   }
   if (user.role !== "ADMIN") {
-    redirect("/dashboard");
+    redirect("/author");
   }
 
   const [activeCount, trashCount] = await Promise.all([
@@ -29,6 +29,7 @@ async function ProtectedAdminUsers() {
   return (
     <AppSidebarShell
       activeNav="admin-users"
+      basePath="/admin"
       activeCount={activeCount}
       trashCount={trashCount}
       userEmail={user.email}

@@ -70,6 +70,7 @@ function buildQueryString(
 
 interface ExtractionDashboardProps {
   initialTab?: ActiveTab;
+  basePath?: "/admin" | "/author";
   userEmail?: string | null;
   userFirstName?: string | null;
   userLastName?: string | null;
@@ -78,6 +79,7 @@ interface ExtractionDashboardProps {
 
 export function ExtractionDashboard({
   initialTab = "extract",
+  basePath,
   userEmail,
   userFirstName,
   userLastName,
@@ -272,6 +274,7 @@ export function ExtractionDashboard({
   return (
     <AppSidebarShell
       activeNav={activeTab}
+      basePath={basePath}
       onSelectDashboardTab={setActiveTab}
       activeCount={activeCount}
       trashCount={trashCount}
