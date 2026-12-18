@@ -291,28 +291,30 @@ export function ExtractionDashboard({
       title={headerMeta[activeTab].title}
       subtitle={headerMeta[activeTab].subtitle}
       headerActions={
-        <>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setEditingParticipant(null);
-              setDialogOpen(true);
-            }}
-          >
-            <Plus className="size-4" />
-            Ajouter
-          </Button>
-          <Button
-            size="sm"
-            nativeButton={false}
-            render={<a href={exportHref} download />}
-          >
-            <Download className="size-4" />
-            Exporter Excel
-          </Button>
-        </>
+        activeTab === "assistant" ? undefined : (
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setEditingParticipant(null);
+                setDialogOpen(true);
+              }}
+            >
+              <Plus className="size-4" />
+              Ajouter
+            </Button>
+            <Button
+              size="sm"
+              nativeButton={false}
+              render={<a href={exportHref} download />}
+            >
+              <Download className="size-4" />
+              Exporter Excel
+            </Button>
+          </>
+        )
       }
     >
       {!isTrashTab && activeTab !== "assistant" && (
@@ -510,6 +512,7 @@ export function ExtractionDashboard({
               setFilters((prev) => ({ ...prev, scope }))
             }
             activeCount={activeCount}
+            userFirstName={userFirstName}
           />
         ) : (
           <ParticipantsTable

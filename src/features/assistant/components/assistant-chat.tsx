@@ -4,33 +4,30 @@ import * as React from "react";
 import { cn } from "cn";
 import {
   AlertCircle,
-  Bot,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpRight,
+  BarChart3,
   Check,
   Copy,
-  Loader2,
+  FileCheck2,
+  HelpCircle,
+  MailWarning,
   Mic,
-  RotateCcw,
-  Send,
+  RefreshCw,
   Sparkles,
-  Square,
-  User,
+  SquarePen,
   X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { AssistantMessageContent } from "@/features/assistant/components/assistant-message-content";
 
 interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
+  timeLabel: string;
   isVoice?: boolean;
 }
 
@@ -39,6 +36,7 @@ interface AssistantChatProps {
   scope: "all" | "mine";
   onScopeChange: (scope: "all" | "mine") => void;
   activeCount: number;
+  userFirstName?: string | null;
 }
 
 const MAX_AUDIO_SIZE_BYTES = 4 * 1024 * 1024;
@@ -52,14 +50,45 @@ const PREFERRED_AUDIO_MIME_TYPES = [
   "audio/ogg",
 ];
 
-const SUGGESTED_PROMPTS = [
-  "Fais-moi un résumé complet des statistiques actuelles.",
-  "Quels participants ont une adresse e-mail manquante ou incomplète ?",
-  "Quelle est la répartition Urbain / Rural et Femmes / Hommes ?",
-  "Liste les participants sans signature d'émargement ou sans consentement.",
-  "Quel est l'âge moyen, minimum et maximum des participants ?",
-  "Comment extraire une nouvelle fiche et exporter les données en Excel ?",
-];
+const WAVE_DELAYS_MS = [0, 120, 240, 80, 180, 60, 200];
+
+const SUGGESTION_CARDS = [
+  {
+    title: "Résumé statistique",
+    prompt:
+      "Fais-moi un résumé complet des statistiques actuelles (répartition H/F, Urbain/Rural, âges et consentements).",
+    icon: BarChart3,
+    accentClass: "bg-sky-500/10 text-sky-600 dark:text-sky-400",
+  },
+  {
+    title: "E-mails incomplets",
+    prompt:
+      "Quels participants ont une adresse e-mail manquante ou incomplète ?",
+    icon: MailWarning,
+    accentClass: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+  },
+  {
+    title: "Signatures & consentement",
+    prompt:
+      "Liste les participants sans signature d'émargement ou sans consentement.",
+    icon: FileCheck2,
+    accentClass: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+  },
+  {
+    title: "Guide d'utilisation",
+    prompt:
+      "Comment extraire une nouvelle fiche papier et exporter les données en Excel ?",
+    icon: HelpCircle,
+    accentClass: "bg-muted text-foreground",
+  },
+] as const;
+
+function formatTimeLabel(): string {
+  return new Intl.DateTimeFormat("fr-FR", {
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date());
+}
 
 function formatDuration(seconds: number): string {
   const mins = Math.floor(seconds / 60);
@@ -86,6 +115,7 @@ export function AssistantChat({
   scope,
   onScopeChange,
   activeCount,
+  userFirstName,
 }: AssistantChatProps) {
   const [messages, setMessages] = React.useState<ChatMessage[]>([]);
   const [input, setInput] = React.useState("");
@@ -95,8 +125,11 @@ export function AssistantChat({
   const [recordingSeconds, setRecordingSeconds] = React.useState(0);
   const [error, setError] = React.useState<string | null>(null);
   const [copiedId, setCopiedId] = React.useState<string | null>(null);
+  const [showScrollDown, setShowScrollDown] = React.useState(false);
 
+  const scrollContainerRef = React.useRef<HTMLDivElement | null>(null);
   const endRef = React.useRef<HTMLDivElement | null>(null);
+  const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
   const mediaRecorderRef = React.useRef<MediaRecorder | null>(null);
   const mediaStreamRef = React.useRef<MediaStream | null>(null);
   const audioChunksRef = React.useRef<Blob[]>([]);
@@ -158,6 +191,24 @@ export function AssistantChat({
     audioChunksRef.current = [];
   }
 
+  function resetTextareaHeight() {
+    if (textareaRef.current) {
+      textareaRef.current.style.height = "auto";
+    }
+  }
+
+  function handleThreadScroll() {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const distanceFromBottom =
+      container.scrollHeight - container.scrollTop - container.clientHeight;
+    setShowScrollDown(distanceFromBottom > 120);
+  }
+
+  function scrollToBottom() {
+    endRef.current?.scrollIntoView({ behavior: "smooth" });
+  }
+
   async function sendVoiceMessage(blob: Blob) {
     if (blob.size === 0) {
       setError("L'enregistrement vocal est vide. Veuillez réessayer.");
@@ -177,6 +228,7 @@ export function AssistantChat({
       id: placeholderId,
       role: "user",
       content: "Message vocal envoyé…",
+      timeLabel: formatTimeLabel(),
       isVoice: true,
     };
 
@@ -229,6 +281,7 @@ export function AssistantChat({
           id: crypto.randomUUID(),
           role: "assistant",
           content: data.answer as string,
+          timeLabel: formatTimeLabel(),
         },
       ]);
     } catch (err) {
@@ -343,62 +396,107 @@ export function AssistantChat({
     }
   }
 
+  async function requestCompletion(conversation: ChatMessage[]) {
+    const response = await fetch("/api/assistant", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messages: conversation.slice(-20).map(({ role, content }) => ({
+          role,
+          content,
+        })),
+        scope: isAdmin ? scope : "mine",
+      }),
+    });
+
+    const data = (await response.json()) as {
+      answer?: string;
+      error?: string;
+    };
+
+    if (!response.ok || !data.answer) {
+      throw new Error(
+        data.error ?? "Impossible d'obtenir une réponse de l'assistant."
+      );
+    }
+
+    return data.answer;
+  }
+
   async function sendMessage(rawText: string) {
     const trimmed = rawText.trim();
     if (!trimmed || isSending || isRecording) return;
 
+    const previousMessages = messages;
     const userMsg: ChatMessage = {
       id: crypto.randomUUID(),
       role: "user",
       content: trimmed,
+      timeLabel: formatTimeLabel(),
     };
-    const nextMessages = [...messages, userMsg];
+    const nextMessages = [...previousMessages, userMsg];
 
     setMessages(nextMessages);
     setInput("");
+    resetTextareaHeight();
     setError(null);
     setIsTranscribing(false);
     setIsSending(true);
 
     try {
-      const response = await fetch("/api/assistant", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          messages: nextMessages.slice(-20).map(({ role, content }) => ({
-            role,
-            content,
-          })),
-          scope: isAdmin ? scope : "mine",
-        }),
-      });
-
-      const data = (await response.json()) as {
-        answer?: string;
-        error?: string;
-      };
-
-      if (!response.ok || !data.answer) {
-        throw new Error(
-          data.error ?? "Impossible d'obtenir une réponse de l'assistant."
-        );
-      }
-
+      const answer = await requestCompletion(nextMessages);
       setMessages((prev) => [
         ...prev,
         {
           id: crypto.randomUUID(),
           role: "assistant",
-          content: data.answer as string,
+          content: answer,
+          timeLabel: formatTimeLabel(),
         },
       ]);
     } catch (err) {
-      setMessages(messages);
+      setMessages(previousMessages);
       setInput(trimmed);
       setError(
         err instanceof Error
           ? err.message
           : "Erreur lors de la communication avec l'assistant."
+      );
+    } finally {
+      setIsSending(false);
+    }
+  }
+
+  async function regenerateLast() {
+    if (isSending || isRecording || messages.length < 2) return;
+    const last = messages[messages.length - 1];
+    if (last.role !== "assistant") return;
+
+    const previousMessages = messages;
+    const withoutLast = messages.slice(0, -1);
+
+    setMessages(withoutLast);
+    setError(null);
+    setIsTranscribing(false);
+    setIsSending(true);
+
+    try {
+      const answer = await requestCompletion(withoutLast);
+      setMessages([
+        ...withoutLast,
+        {
+          id: crypto.randomUUID(),
+          role: "assistant",
+          content: answer,
+          timeLabel: formatTimeLabel(),
+        },
+      ]);
+    } catch (err) {
+      setMessages(previousMessages);
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Impossible de régénérer la réponse."
       );
     } finally {
       setIsSending(false);
@@ -426,30 +524,35 @@ export function AssistantChat({
     }
   }
 
+  const trimmedFirstName = userFirstName?.trim();
   const scopeLabel =
     isAdmin && scope === "all" ? "tous les participants" : "vos participants";
+  const recordingProgress = Math.min(
+    100,
+    (recordingSeconds / MAX_RECORDING_SECONDS) * 100
+  );
 
   return (
-    <Card className="overflow-hidden">
-      <CardHeader className="border-b">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <CardTitle>Assistant IA</CardTitle>
-            <Badge variant="outline" className="gap-1">
-              <Sparkles className="size-3 text-primary" />
-              Gemini
-            </Badge>
+    <section
+      aria-label="Espace de discussion Assistant IA"
+      className="relative flex h-[calc(100dvh-8.75rem)] min-h-[540px] flex-col overflow-hidden rounded-2xl border bg-background shadow-sm"
+    >
+      {/* Slim contextual toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/20 px-4 py-2.5 sm:px-6">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="size-2 rounded-full bg-emerald-500" />
+            <span>
+              <strong className="font-medium text-foreground">
+                {activeCount}
+              </strong>{" "}
+              participant{activeCount > 1 ? "s" : ""} actif
+              {activeCount > 1 ? "s" : ""}
+            </span>
           </div>
-          <CardDescription>
-            Posez des questions à l&apos;écrit ou en vocal sur {scopeLabel} (
-            {activeCount} actif{activeCount > 1 ? "s" : ""}) ou sur
-            l&apos;utilisation de l&apos;application.
-          </CardDescription>
-        </div>
 
-        <CardAction className="flex flex-wrap items-center justify-end gap-2">
-          {isAdmin && (
-            <div className="inline-flex rounded-lg border bg-muted/30 p-0.5">
+          {isAdmin ? (
+            <div className="inline-flex rounded-lg border bg-background p-0.5 shadow-2xs">
               <Button
                 type="button"
                 size="xs"
@@ -467,239 +570,399 @@ export function AssistantChat({
                 Mes participants
               </Button>
             </div>
+          ) : (
+            <Badge variant="secondary" className="text-[11px]">
+              Mon espace
+            </Badge>
           )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="hidden gap-1 sm:inline-flex">
+            <Sparkles className="size-3 text-primary" />
+            Gemini
+          </Badge>
 
           {messages.length > 0 && (
             <Button
               type="button"
-              variant="outline"
-              size="sm"
+              variant="ghost"
+              size="xs"
               disabled={isSending || isRecording}
               onClick={() => {
                 setMessages([]);
                 setError(null);
+                setShowScrollDown(false);
               }}
+              className="gap-1.5 text-muted-foreground hover:text-foreground"
             >
-              <RotateCcw className="size-4" />
-              Nouvelle conversation
+              <SquarePen className="size-3.5" />
+              Nouveau chat
             </Button>
           )}
-        </CardAction>
-      </CardHeader>
+        </div>
+      </div>
 
-      <CardContent className="space-y-4">
-        <div className="h-[460px] space-y-4 overflow-y-auto rounded-xl border bg-muted/15 p-4 sm:h-[520px]">
-          {messages.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center gap-5 text-center">
-              <div className="space-y-2">
-                <div className="mx-auto flex size-11 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-                  <Bot className="size-6" />
-                </div>
-                <p className="font-heading text-base font-medium">
-                  Comment puis-je vous aider ?
-                </p>
-                <p className="mx-auto max-w-md text-xs text-muted-foreground sm:text-sm">
-                  Interrogez vos données par écrit ou par message vocal :
-                  statistiques, fiches incomplètes, recherche rapide ou guide pas
-                  à pas.
-                </p>
-              </div>
+      {/* Scrollable conversation area */}
+      <div
+        ref={scrollContainerRef}
+        onScroll={handleThreadScroll}
+        className="relative flex-1 overflow-y-auto px-4 py-6 sm:px-6"
+      >
+        {messages.length === 0 ? (
+          <div className="relative mx-auto flex min-h-full max-w-2xl flex-col items-center justify-center py-4">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-56 bg-[radial-gradient(ellipse_at_top,var(--color-primary)_0%,transparent_70%)] opacity-[0.045]"
+            />
 
-              <div className="flex max-w-2xl flex-wrap justify-center gap-2">
-                {SUGGESTED_PROMPTS.map((prompt) => (
+            <div className="relative flex size-12 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-md ring-4 ring-primary/10">
+              <Sparkles className="size-6" />
+            </div>
+
+            <div className="relative mt-5 space-y-2 text-center">
+              <h2 className="font-heading text-2xl font-semibold tracking-tight sm:text-3xl">
+                {trimmedFirstName
+                  ? `Bonjour, ${trimmedFirstName}`
+                  : "Que souhaitez-vous analyser ?"}
+              </h2>
+              {trimmedFirstName && (
+                <p className="font-heading text-lg font-medium text-muted-foreground">
+                  Que souhaitez-vous analyser ?
+                </p>
+              )}
+              <p className="mx-auto max-w-md text-xs text-muted-foreground sm:text-sm">
+                Interrogez {scopeLabel} ({activeCount} actif
+                {activeCount > 1 ? "s" : ""}) en temps réel ou demandez de
+                l&apos;aide sur l&apos;outil.
+              </p>
+            </div>
+
+            <div className="relative mt-7 grid w-full gap-3 sm:grid-cols-2">
+              {SUGGESTION_CARDS.map((card) => {
+                const Icon = card.icon;
+                return (
                   <button
-                    key={prompt}
+                    key={card.title}
                     type="button"
                     disabled={isSending || isRecording}
-                    onClick={() => void sendMessage(prompt)}
-                    className="rounded-lg border bg-background px-3 py-1.5 text-left text-xs text-foreground transition-colors hover:border-primary/40 hover:bg-muted disabled:opacity-50"
+                    onClick={() => void sendMessage(card.prompt)}
+                    className="group flex items-start gap-3 rounded-xl border bg-card p-3.5 text-left transition-all hover:-translate-y-0.5 hover:border-foreground/25 hover:shadow-sm disabled:pointer-events-none disabled:opacity-50"
                   >
-                    {prompt}
+                    <div
+                      className={cn(
+                        "flex size-9 shrink-0 items-center justify-center rounded-lg",
+                        card.accentClass
+                      )}
+                    >
+                      <Icon className="size-4.5" />
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-heading text-sm font-semibold text-foreground">
+                          {card.title}
+                        </span>
+                        <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                      </div>
+                      <p className="line-clamp-2 text-xs text-muted-foreground">
+                        {card.prompt}
+                      </p>
+                    </div>
                   </button>
-                ))}
-              </div>
+                );
+              })}
             </div>
-          ) : (
-            <>
-              {messages.map((message) => {
-                const isUser = message.role === "user";
+
+            <div className="relative mt-6 inline-flex items-center gap-1.5 rounded-full border bg-muted/40 px-3 py-1 text-[11px] text-muted-foreground">
+              <Mic className="size-3 text-primary" />
+              <span>
+                Astuce : cliquez sur le micro pour poser votre question à la
+                voix
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div className="mx-auto w-full max-w-3xl space-y-6">
+            {messages.map((message, index) => {
+              const isUser = message.role === "user";
+              const isLastAssistant =
+                !isUser && index === messages.length - 1;
+
+              if (isUser) {
                 return (
                   <div
                     key={message.id}
-                    className={cn(
-                      "flex items-start gap-2.5",
-                      isUser ? "justify-end" : "justify-start"
-                    )}
+                    className="flex flex-col items-end gap-1 animate-in fade-in-0 slide-in-from-bottom-2 duration-200"
                   >
-                    {!isUser && (
-                      <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-                        <Bot className="size-4" />
-                      </div>
-                    )}
-
-                    <div
-                      className={cn(
-                        "group relative max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed sm:max-w-[78%]",
-                        isUser
-                          ? "bg-primary text-primary-foreground"
-                          : "border bg-background text-foreground shadow-xs"
-                      )}
-                    >
-                      {isUser && message.isVoice && (
+                    <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-primary px-4 py-2.5 text-sm leading-relaxed text-primary-foreground shadow-xs sm:max-w-[75%]">
+                      {message.isVoice && (
                         <div className="mb-1 inline-flex items-center gap-1 text-[10px] opacity-80">
                           <Mic className="size-3" />
                           Vocal transcrit
                         </div>
                       )}
-
                       <div className="whitespace-pre-wrap break-words">
                         {message.content}
                       </div>
-
-                      {!isUser && (
-                        <div className="mt-2 flex justify-end border-t border-border/50 pt-1.5">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="xs"
-                            className="h-6 gap-1 px-2 text-[11px] text-muted-foreground"
-                            onClick={() => void handleCopy(message)}
-                          >
-                            {copiedId === message.id ? (
-                              <>
-                                <Check className="size-3 text-emerald-600" />
-                                Copié
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="size-3" />
-                                Copier
-                              </>
-                            )}
-                          </Button>
-                        </div>
-                      )}
                     </div>
-
-                    {isUser && (
-                      <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary text-secondary-foreground">
-                        <User className="size-4" />
-                      </div>
-                    )}
+                    <span className="px-1 text-[10px] text-muted-foreground">
+                      {message.timeLabel}
+                    </span>
                   </div>
                 );
-              })}
+              }
 
-              {isSending && (
-                <div className="flex items-start gap-2.5">
-                  <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-                    <Bot className="size-4" />
+              return (
+                <div
+                  key={message.id}
+                  className="flex items-start gap-3 animate-in fade-in-0 slide-in-from-bottom-2 duration-200"
+                >
+                  <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl border bg-muted/60 text-foreground">
+                    <Sparkles className="size-4" />
                   </div>
-                  <div className="flex items-center gap-2 rounded-2xl border bg-background px-3.5 py-2.5 text-sm text-muted-foreground shadow-xs">
-                    <Loader2 className="size-4 animate-spin text-primary" />
-                    {isTranscribing
-                      ? "Transcription et analyse en cours..."
-                      : "Analyse en cours..."}
+
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="font-heading font-semibold text-foreground">
+                        Assistant ACCEENT
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {message.timeLabel}
+                      </span>
+                    </div>
+
+                    <div className="rounded-2xl rounded-tl-sm border bg-card/60 px-4 py-3 shadow-2xs">
+                      <AssistantMessageContent content={message.content} />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                        onClick={() => void handleCopy(message)}
+                      >
+                        {copiedId === message.id ? (
+                          <>
+                            <Check className="size-3 text-emerald-600 dark:text-emerald-400" />
+                            Copié
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="size-3" />
+                            Copier
+                          </>
+                        )}
+                      </Button>
+
+                      {isLastAssistant && !isSending && !isRecording && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                          onClick={() => void regenerateLast()}
+                        >
+                          <RefreshCw className="size-3" />
+                          Régénérer
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 </div>
-              )}
+              );
+            })}
 
-              <div ref={endRef} />
-            </>
-          )}
-        </div>
+            {isSending && (
+              <div className="flex items-start gap-3 animate-in fade-in-0 slide-in-from-bottom-2 duration-200">
+                <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl border bg-muted/60 text-foreground">
+                  <Sparkles className="size-4 animate-pulse" />
+                </div>
+                <div className="space-y-1.5 pt-1">
+                  <span className="font-heading text-xs font-semibold text-foreground">
+                    Assistant ACCEENT
+                  </span>
+                  <div className="flex items-center gap-2.5 rounded-2xl rounded-tl-sm border bg-card/60 px-4 py-3 text-sm text-muted-foreground shadow-2xs">
+                    <span className="flex items-center gap-1">
+                      <span className="size-1.5 rounded-full bg-primary animate-bounce [animation-delay:0ms]" />
+                      <span className="size-1.5 rounded-full bg-primary animate-bounce [animation-delay:150ms]" />
+                      <span className="size-1.5 rounded-full bg-primary animate-bounce [animation-delay:300ms]" />
+                    </span>
+                    <span>
+                      {isTranscribing
+                        ? "Transcription et analyse…"
+                        : "Réflexion en cours…"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
 
-        {error && (
-          <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-            <AlertCircle className="size-4 shrink-0" />
-            <span>{error}</span>
+            <div ref={endRef} />
           </div>
         )}
+      </div>
 
-        <form onSubmit={handleSubmit} className="space-y-2">
-          {isRecording ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/5 px-4 py-3">
-              <div className="flex items-center gap-2.5">
-                <span className="size-2.5 animate-pulse rounded-full bg-destructive" />
-                <span className="text-sm font-medium">Enregistrement…</span>
-                <span className="font-mono text-xs text-muted-foreground">
-                  {formatDuration(recordingSeconds)} /{" "}
-                  {formatDuration(MAX_RECORDING_SECONDS)}
-                </span>
-              </div>
+      {/* Floating scroll-to-bottom button */}
+      {showScrollDown && messages.length > 0 && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-28 z-10 flex justify-center">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-sm"
+            onClick={scrollToBottom}
+            aria-label="Descendre en bas de la conversation"
+            className="pointer-events-auto rounded-full bg-background/95 shadow-md backdrop-blur"
+          >
+            <ArrowDown className="size-4" />
+          </Button>
+        </div>
+      )}
+
+      {/* Unified pill composer dock */}
+      <div className="border-t bg-background/90 px-4 py-3 backdrop-blur-md sm:px-6">
+        <form
+          onSubmit={handleSubmit}
+          className="mx-auto w-full max-w-3xl space-y-2"
+        >
+          {error && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
               <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={cancelRecording}
-                >
-                  <X className="size-4" />
-                  Annuler
-                </Button>
-                <Button
-                  type="button"
-                  variant="destructive"
-                  size="sm"
-                  onClick={stopRecording}
-                >
-                  <Square className="size-3.5 fill-current" />
-                  Envoyer le vocal
-                </Button>
+                <AlertCircle className="size-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                onClick={() => setError(null)}
+                aria-label="Fermer l'erreur"
+                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+              >
+                <X className="size-3.5" />
+              </Button>
+            </div>
+          )}
+
+          {isRecording ? (
+            <div className="relative overflow-hidden rounded-2xl border border-destructive/40 bg-destructive/5 px-4 py-3 shadow-xs">
+              <div
+                aria-hidden="true"
+                className="absolute bottom-0 left-0 h-0.5 bg-destructive/70 transition-all duration-500"
+                style={{ width: `${recordingProgress}%` }}
+              />
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-6 items-center gap-1" aria-hidden="true">
+                    {WAVE_DELAYS_MS.map((delay, idx) => (
+                      <span
+                        key={idx}
+                        className="h-5 w-1 origin-center rounded-full bg-destructive animate-[voice-wave_0.9s_ease-in-out_infinite]"
+                        style={{ animationDelay: `${delay}ms` }}
+                      />
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-medium text-foreground">
+                      Enregistrement…
+                    </span>
+                    <span className="font-mono text-xs text-muted-foreground">
+                      {formatDuration(recordingSeconds)} /{" "}
+                      {formatDuration(MAX_RECORDING_SECONDS)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={cancelRecording}
+                  >
+                    <X className="size-4" />
+                    Annuler
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    onClick={stopRecording}
+                    className="rounded-full"
+                  >
+                    <ArrowUp className="size-4" />
+                    Envoyer
+                  </Button>
+                </div>
               </div>
             </div>
           ) : (
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+            <div className="rounded-2xl border bg-card shadow-xs transition-all focus-within:border-foreground/30 focus-within:ring-4 focus-within:ring-ring/20">
               <textarea
+                ref={textareaRef}
                 aria-label="Votre question pour l'assistant IA"
                 value={input}
                 onChange={(e) => {
-                  setInput(e.target.value);
+                  const target = e.target;
+                  setInput(target.value);
+                  target.style.height = "auto";
+                  target.style.height = `${Math.min(target.scrollHeight, 160)}px`;
                   if (error) setError(null);
                 }}
                 onKeyDown={handleKeyDown}
-                placeholder="Posez votre question… (Entrée pour envoyer, Maj+Entrée pour un saut de ligne)"
-                rows={2}
+                placeholder="Posez votre question sur les participants ou l'application…"
+                rows={1}
                 maxLength={4000}
                 disabled={isSending}
-                className="min-h-16 flex-1 resize-none rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30"
+                className="max-h-40 min-h-[44px] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-sm text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
               />
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  disabled={isSending}
-                  onClick={() => void startRecording()}
-                  aria-label="Poser une question vocale"
-                  title="Question vocale (max 2 min)"
-                  className="sm:size-10"
-                >
-                  <Mic className="size-4" />
-                </Button>
-                <Button
-                  type="submit"
-                  disabled={!input.trim() || isSending}
-                  className="flex-1 sm:h-10 sm:flex-initial"
-                >
-                  {isSending ? (
-                    <Loader2 className="size-4 animate-spin" />
-                  ) : (
-                    <Send className="size-4" />
+
+              <div className="flex items-center justify-between gap-2 px-2.5 pt-1 pb-2">
+                <div className="flex items-center gap-2 px-1.5 text-[11px] text-muted-foreground">
+                  <span className="hidden sm:inline">
+                    Entrée pour envoyer · Maj+Entrée retour à la ligne
+                  </span>
+                  {input.length > 3200 && (
+                    <span className="font-mono">
+                      {input.length} / 4000
+                    </span>
                   )}
-                  Envoyer
-                </Button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    disabled={isSending}
+                    onClick={() => void startRecording()}
+                    aria-label="Poser une question vocale"
+                    title="Question vocale (max 2 min)"
+                    className="size-9 rounded-full text-muted-foreground hover:text-foreground"
+                  >
+                    <Mic className="size-4" />
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="icon"
+                    disabled={!input.trim() || isSending}
+                    aria-label="Envoyer la question"
+                    className="size-9 rounded-full"
+                  >
+                    <ArrowUp className="size-4" />
+                  </Button>
+                </div>
               </div>
             </div>
           )}
 
-          <p className="text-[11px] text-muted-foreground">
-            Les réponses s&apos;appuient uniquement sur les données accessibles à
-            votre rôle ({isAdmin ? "Admin" : "Auteur"}). Les vocaux sont
-            transcrits par Gemini et ne sont pas conservés.
+          <p className="text-center text-[11px] text-muted-foreground">
+            Données limitées à votre rôle ({isAdmin ? "Admin" : "Auteur"}). Les
+            messages vocaux sont transcrits par Gemini sans conservation.
           </p>
         </form>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }
