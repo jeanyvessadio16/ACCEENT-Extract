@@ -108,7 +108,8 @@ const optionalEmailSchema = z
   .refine(
     (val) => val === null || z.email().safeParse(val).success,
     "Adresse e-mail invalide"
-  );
+  )
+  .transform((val) => (val === null ? null : val.toLowerCase()));
 
 export function isValidEmailOrEmpty(value: string | null | undefined): boolean {
   const normalized = normalizeOptionalString(value);
