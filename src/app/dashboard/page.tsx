@@ -1,13 +1,24 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { Loader2 } from "lucide-react";
 import { DashboardClient } from "@/app/dashboard/dashboard-client";
+import { getAuthUser } from "@/lib/supabase/auth";
 
 export const metadata: Metadata = {
   title: "Tableau de bord — ACCEENT Extraction",
   description:
     "Importez vos fiches de présence, vérifiez les participants extraits et exportez en Excel.",
 };
+
+async function ProtectedDashboard() {
+  const user = await getAuthUser();
+  if (!user) {
+    redirect("/login");
+  }
+
+  return <DashboardClient userEmail={user.email} />;
+}
 
 export default function DashboardPage() {
   return (
@@ -19,7 +30,7 @@ export default function DashboardPage() {
         </div>
       }
     >
-      <DashboardClient />
+      <ProtectedDashboard />
     </Suspense>
   );
 }

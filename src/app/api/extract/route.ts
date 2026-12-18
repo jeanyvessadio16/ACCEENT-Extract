@@ -1,4 +1,5 @@
 import { extractParticipantsFromFile } from "@/lib/gemini";
+import { requireAuthResponse } from "@/lib/supabase/auth";
 
 const ALLOWED_MIME_TYPES = new Set([
   "image/jpeg",
@@ -11,6 +12,9 @@ const ALLOWED_MIME_TYPES = new Set([
 const MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024; // 15 Mo
 
 export async function POST(request: Request) {
+  const unauthorized = await requireAuthResponse();
+  if (unauthorized) return unauthorized;
+
   try {
     const formData = await request.formData();
     const file = formData.get("file");

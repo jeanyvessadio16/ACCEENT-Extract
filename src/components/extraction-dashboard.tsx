@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   CheckCircle2,
   Download,
@@ -9,6 +10,7 @@ import {
   FileText,
   FileUp,
   Loader2,
+  LogOut,
   PenLine,
   Plus,
   ScanText,
@@ -64,12 +66,16 @@ function buildQueryString(filters: ParticipantFilters): string {
 
 interface ExtractionDashboardProps {
   initialTab?: ActiveTab;
+  userEmail?: string | null;
 }
 
 export function ExtractionDashboard({
   initialTab = "extract",
+  userEmail,
 }: ExtractionDashboardProps) {
+  const router = useRouter();
   const [activeTab, setActiveTab] = React.useState<ActiveTab>(initialTab);
+  const [isSigningOut, setIsSigningOut] = React.useState(false);
   const [participants, setParticipants] = React.useState<ParticipantDTO[]>([]);
   const [isLoadingList, setIsLoadingList] = React.useState(true);
   const [filters, setFilters] = React.useState<ParticipantFilters>({
@@ -246,6 +252,15 @@ export function ExtractionDashboard({
           </Link>
 
           <div className="flex flex-wrap items-center gap-2">
+            {userEmail && (
+              <Badge
+                variant="outline"
+                className="hidden max-w-52 truncate sm:inline-flex"
+                title={userEmail}
+              >
+                {userEmail}
+              </Badge>
+            )}
             <Button
               type="button"
               variant="outline"
@@ -265,6 +280,28 @@ export function ExtractionDashboard({
             >
               <Download className="size-4" />
               Exporter Excel
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={isSigningOut}
+              onClick={async () => {
+                setIsSigningOut(true);
+                try {
+                  await fetch("/auth/signout", { method: "POST" });
+                } finally {
+                  router.push("/login");
+                  router.refresh();
+                }
+              }}
+            >
+              {isSigningOut ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <LogOut className="size-4" />
+              )}
+              <span className="hidden sm:inline">Déconnexion</span>
             </Button>
           </div>
         </div>

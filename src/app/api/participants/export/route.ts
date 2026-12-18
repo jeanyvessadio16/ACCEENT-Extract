@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import writeXlsxFile, { type Row } from "write-excel-file/node";
 import { buildParticipantWhere } from "@/lib/participant-filters";
 import { prisma } from "@/lib/prisma";
+import { requireAuthResponse } from "@/lib/supabase/auth";
 import {
   GENDER_LABELS,
   RESIDENCE_LABELS,
@@ -15,6 +16,9 @@ function formatBooleanLabel(value: boolean | null): string {
 
 export async function GET(request: Request) {
   await connection();
+  const unauthorized = await requireAuthResponse();
+  if (unauthorized) return unauthorized;
+
   try {
     const { searchParams } = new URL(request.url);
     const where = buildParticipantWhere(searchParams);

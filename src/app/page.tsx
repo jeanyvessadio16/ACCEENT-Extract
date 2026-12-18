@@ -131,14 +131,25 @@ export default function HomePage() {
             </a>
           </nav>
 
-          <Button
-            size="sm"
-            nativeButton={false}
-            render={<Link href="/dashboard" />}
-          >
-            Ouvrir l&apos;application
-            <ArrowRight className="size-4" />
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              nativeButton={false}
+              render={<Link href="/login" />}
+              className="hidden sm:inline-flex"
+            >
+              Se connecter
+            </Button>
+            <Button
+              size="sm"
+              nativeButton={false}
+              render={<Link href="/dashboard" />}
+            >
+              Ouvrir l&apos;application
+              <ArrowRight className="size-4" />
+            </Button>
+          </div>
         </div>
       </header>
 

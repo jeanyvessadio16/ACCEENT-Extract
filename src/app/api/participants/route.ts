@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { buildParticipantWhere } from "@/lib/participant-filters";
 import { prisma } from "@/lib/prisma";
+import { requireAuthResponse } from "@/lib/supabase/auth";
 import {
   createParticipantsBatchSchema,
   participantInputSchema,
@@ -8,6 +9,9 @@ import {
 
 export async function GET(request: Request) {
   await connection();
+  const unauthorized = await requireAuthResponse();
+  if (unauthorized) return unauthorized;
+
   try {
     const { searchParams } = new URL(request.url);
     const where = buildParticipantWhere(searchParams);
@@ -28,6 +32,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const unauthorized = await requireAuthResponse();
+  if (unauthorized) return unauthorized;
+
   try {
     const body: unknown = await request.json();
 
