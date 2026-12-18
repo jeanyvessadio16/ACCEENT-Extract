@@ -96,6 +96,14 @@ export async function getAppUser(): Promise<AppUser | null> {
     return existing;
   }
 
+  // Confirm with Supabase Auth server before provisioning a new row so a deleted
+  // user holding a still-unexpired JWT cannot re-create their `users` record.
+  const supabase = await createClient();
+  const { data: liveData, error: liveError } = await supabase.auth.getUser();
+  if (liveError || !liveData.user || liveData.user.id !== authUser.id) {
+    return null;
+  }
+
   const existingCount = await prisma.user.count();
   const assignedRole: Role = existingCount === 0 ? "ADMIN" : "AUTHOR";
 
