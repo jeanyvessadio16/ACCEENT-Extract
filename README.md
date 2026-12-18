@@ -22,9 +22,10 @@ src/
 │   ├── page.tsx                 # Page d'accueil publique
 │   ├── login/ & signup/         # Authentification
 │   ├── auth/                    # Confirmation e-mail & déconnexion
-│   ├── dashboard/               # Redirection intelligente selon le rôle
-│   ├── author/                  # Espace Auteur
-│   ├── admin/                   # Espace Admin + /admin/users
+│   ├── (dashboard)/             # Groupe de routes authentifiées (invisible dans l'URL)
+│   │   ├── dashboard/           # Redirection intelligente selon le rôle (/dashboard)
+│   │   ├── author/              # Espace Auteur (/author)
+│   │   └── admin/               # Espace Admin (/admin) + /admin/users
 │   └── api/                     # Endpoints REST (/extract, /participants/*, /admin/users/*)
 ├── features/                    # Code métier regroupé par domaine
 │   ├── auth/components/         # Formulaire d'authentification & client de connexion
