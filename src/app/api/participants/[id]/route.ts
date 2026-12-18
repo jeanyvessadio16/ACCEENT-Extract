@@ -2,6 +2,7 @@ import { participantPatchSchema } from "@/features/participants/schemas";
 import type { Prisma } from "@/generated/prisma/client";
 import {
   type IdRouteContext,
+  handleApiError,
   isPrismaNotFound,
   parseUuidParam,
   readJsonBody,
@@ -55,10 +56,10 @@ export async function PATCH(request: Request, context: IdRouteContext) {
         { status: 404 }
       );
     }
-    console.error("[PATCH /api/participants/[id]]", error);
-    return Response.json(
-      { error: "Impossible de modifier le participant." },
-      { status: 500 }
+    return handleApiError(
+      "PATCH /api/participants/[id]",
+      error,
+      "Impossible de modifier le participant."
     );
   }
 }
@@ -100,10 +101,10 @@ export async function DELETE(request: Request, context: IdRouteContext) {
         { status: 404 }
       );
     }
-    console.error("[DELETE /api/participants/[id]]", error);
-    return Response.json(
-      { error: "Impossible de supprimer le participant." },
-      { status: 500 }
+    return handleApiError(
+      "DELETE /api/participants/[id]",
+      error,
+      "Impossible de supprimer le participant."
     );
   }
 }

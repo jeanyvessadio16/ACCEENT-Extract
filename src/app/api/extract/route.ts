@@ -1,3 +1,4 @@
+import { handleAiRouteError } from "@/lib/api";
 import { extractParticipantsFromFile } from "@/lib/gemini";
 import { requireAuth } from "@/lib/supabase/auth";
 
@@ -16,7 +17,16 @@ export async function POST(request: Request) {
   if ("response" in auth) return auth.response;
 
   try {
-    const formData = await request.formData();
+    let formData: FormData;
+    try {
+      formData = await request.formData();
+    } catch {
+      return Response.json(
+        { error: "Requête d'envoi de fichier invalide." },
+        { status: 400 }
+      );
+    }
+
     const file = formData.get("file");
 
     if (!(file instanceof File)) {
@@ -54,11 +64,10 @@ export async function POST(request: Request) {
 
     return Response.json({ participants });
   } catch (error) {
-    console.error("[POST /api/extract]", error);
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Erreur lors de l'extraction de la fiche.";
-    return Response.json({ error: message }, { status: 500 });
+    return handleAiRouteError(
+      "POST /api/extract",
+      error,
+      "Erreur lors de l'extraction de la fiche."
+    );
   }
 }

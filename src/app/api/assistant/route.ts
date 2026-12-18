@@ -3,7 +3,11 @@ import {
   assistantHistorySchema,
   assistantRequestSchema,
 } from "@/features/assistant/schemas";
-import { readJsonBody, validationErrorResponse } from "@/lib/api";
+import {
+  handleAiRouteError,
+  readJsonBody,
+  validationErrorResponse,
+} from "@/lib/api";
 import {
   askGeminiAssistant,
   askGeminiAssistantWithAudio,
@@ -38,7 +42,16 @@ export async function POST(request: Request) {
     const contentType = request.headers.get("content-type") ?? "";
 
     if (contentType.includes("multipart/form-data")) {
-      const formData = await request.formData();
+      let formData: FormData;
+      try {
+        formData = await request.formData();
+      } catch {
+        return Response.json(
+          { error: "Requête audio invalide." },
+          { status: 400 }
+        );
+      }
+
       const audio = formData.get("audio");
 
       if (!(audio instanceof File)) {
@@ -135,13 +148,10 @@ export async function POST(request: Request) {
       includedCount,
     });
   } catch (error) {
-    console.error("[POST /api/assistant]", error);
-    return Response.json(
-      {
-        error:
-          "Impossible d'obtenir une réponse de l'assistant. Veuillez réessayer.",
-      },
-      { status: 500 }
+    return handleAiRouteError(
+      "POST /api/assistant",
+      error,
+      "Impossible d'obtenir une réponse de l'assistant. Veuillez réessayer."
     );
   }
 }

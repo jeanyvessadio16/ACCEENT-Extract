@@ -8,7 +8,11 @@ import {
   createParticipantsBatchSchema,
   participantInputSchema,
 } from "@/features/participants/schemas";
-import { readJsonBody, validationErrorResponse } from "@/lib/api";
+import {
+  handleApiError,
+  readJsonBody,
+  validationErrorResponse,
+} from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/supabase/auth";
 
@@ -68,10 +72,10 @@ export async function GET(request: Request) {
 
     return Response.json({ participants, activeCount, trashCount });
   } catch (error) {
-    console.error("[GET /api/participants]", error);
-    return Response.json(
-      { error: "Impossible de charger les participants." },
-      { status: 500 }
+    return handleApiError(
+      "GET /api/participants",
+      error,
+      "Impossible de charger les participants."
     );
   }
 }
@@ -120,10 +124,10 @@ export async function POST(request: Request) {
 
     return Response.json({ participant }, { status: 201 });
   } catch (error) {
-    console.error("[POST /api/participants]", error);
-    return Response.json(
-      { error: "Impossible d'enregistrer les participants." },
-      { status: 500 }
+    return handleApiError(
+      "POST /api/participants",
+      error,
+      "Impossible d'enregistrer les participants."
     );
   }
 }
@@ -175,10 +179,10 @@ export async function DELETE(request: Request) {
 
     return Response.json({ ok: true, deletedCount: count });
   } catch (error) {
-    console.error("[DELETE /api/participants]", error);
-    return Response.json(
-      { error: "Impossible de supprimer les participants." },
-      { status: 500 }
+    return handleApiError(
+      "DELETE /api/participants",
+      error,
+      "Impossible de supprimer les participants."
     );
   }
 }

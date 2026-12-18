@@ -1,6 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import {
   type IdRouteContext,
+  handleApiError,
   isPrismaNotFound,
   parseUuidParam,
 } from "@/lib/api";
@@ -34,10 +35,10 @@ export async function POST(_request: Request, context: IdRouteContext) {
         { status: 404 }
       );
     }
-    console.error("[POST /api/participants/[id]/restore]", error);
-    return Response.json(
-      { error: "Impossible de restaurer le participant." },
-      { status: 500 }
+    return handleApiError(
+      "POST /api/participants/[id]/restore",
+      error,
+      "Impossible de restaurer le participant."
     );
   }
 }

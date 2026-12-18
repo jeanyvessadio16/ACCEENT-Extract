@@ -52,6 +52,7 @@ import {
   type ExtractedParticipant,
   type ParticipantInput,
 } from "@/features/participants/schemas";
+import { readApiJson, toUserErrorMessage } from "@/lib/http";
 
 export interface ReviewRow extends ExtractedParticipant {
   localId: string;
@@ -158,23 +159,15 @@ export function ReviewTable({
         body: JSON.stringify({ participants: validated }),
       });
 
-      const data = (await response.json()) as {
+      const data = await readApiJson<{
         count?: number;
         error?: string;
-        issues?: Array<{ message: string }>;
-      };
-
-      if (!response.ok) {
-        const detail = data.issues?.[0]?.message;
-        throw new Error(detail ?? data.error ?? "Échec de l'enregistrement.");
-      }
+      }>(response, "Échec de l'enregistrement.");
 
       await onSaved(data.count ?? validated.length);
     } catch (err) {
       setSaveError(
-        err instanceof Error
-          ? err.message
-          : "Impossible d'enregistrer les participants."
+        toUserErrorMessage(err, "Impossible d'enregistrer les participants.")
       );
     } finally {
       setIsSaving(false);

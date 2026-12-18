@@ -19,16 +19,25 @@ export async function updateSession(request: NextRequest) {
         cookiesToSet.forEach(({ name, value, options }) =>
           supabaseResponse.cookies.set(name, value, options)
         );
-        Object.entries(headers).forEach(([key, value]) =>
-          supabaseResponse.headers.set(key, value)
-        );
+        if (headers) {
+          Object.entries(headers).forEach(([key, value]) =>
+            supabaseResponse.headers.set(key, value)
+          );
+        }
       },
     },
   });
 
   // Verify the JWT claims (and refresh expiring sessions) before routing decisions.
-  const { data } = await supabase.auth.getClaims();
-  const isAuthenticated = Boolean(data?.claims?.sub);
+  // Fail-closed: treat unexpected errors as unauthenticated.
+  let isAuthenticated = false;
+  try {
+    const { data } = await supabase.auth.getClaims();
+    isAuthenticated = Boolean(data?.claims?.sub);
+  } catch (error) {
+    console.error("[proxy] getClaims failed", error);
+    isAuthenticated = false;
+  }
 
   const { pathname, search } = request.nextUrl;
 

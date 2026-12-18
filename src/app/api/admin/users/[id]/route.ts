@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   type IdRouteContext,
+  handleApiError,
   isPrismaNotFound,
   parseUuidParam,
   readJsonBody,
@@ -62,10 +63,10 @@ export async function PATCH(request: Request, context: IdRouteContext) {
         { status: 404 }
       );
     }
-    console.error("[PATCH /api/admin/users/[id]]", error);
-    return Response.json(
-      { error: "Impossible de modifier le rôle de l'utilisateur." },
-      { status: 500 }
+    return handleApiError(
+      "PATCH /api/admin/users/[id]",
+      error,
+      "Impossible de modifier le rôle de l'utilisateur."
     );
   }
 }
@@ -102,10 +103,10 @@ export async function DELETE(_request: Request, context: IdRouteContext) {
 
     return Response.json({ ok: true });
   } catch (error) {
-    console.error("[DELETE /api/admin/users/[id]]", error);
-    return Response.json(
-      { error: "Impossible de supprimer l'utilisateur." },
-      { status: 500 }
+    return handleApiError(
+      "DELETE /api/admin/users/[id]",
+      error,
+      "Impossible de supprimer l'utilisateur."
     );
   }
 }

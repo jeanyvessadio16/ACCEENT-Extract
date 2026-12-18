@@ -37,6 +37,11 @@ import type {
   ExtractedParticipant,
   ParticipantDTO,
 } from "@/features/participants/schemas";
+import {
+  fetchWithTimeout,
+  readApiJson,
+  toUserErrorMessage,
+} from "@/lib/http";
 
 type ActiveTab = "extract" | "list" | "trash" | "assistant";
 
@@ -138,25 +143,22 @@ export function ExtractionDashboard({
       const response = await fetch(`/api/participants${apiQueryString}`, {
         cache: "no-store",
       });
-      const data = (await response.json()) as {
+      const data = await readApiJson<{
         participants?: ParticipantDTO[];
         activeCount?: number;
         trashCount?: number;
         error?: string;
-      };
-      if (!response.ok) {
-        throw new Error(data.error ?? "Impossible de charger la liste.");
-      }
+      }>(response, "Impossible de charger la liste.");
       setParticipants(data.participants ?? []);
       setActiveCount(data.activeCount ?? data.participants?.length ?? 0);
       setTrashCount(data.trashCount ?? 0);
     } catch (err) {
       setBanner({
         type: "error",
-        text:
-          err instanceof Error
-            ? err.message
-            : "Impossible de charger les participants.",
+        text: toUserErrorMessage(
+          err,
+          "Impossible de charger les participants."
+        ),
       });
     } finally {
       setIsLoadingList(false);
@@ -196,19 +198,19 @@ export function ExtractionDashboard({
       const formData = new FormData();
       formData.append("file", selectedFile);
 
-      const response = await fetch("/api/extract", {
-        method: "POST",
-        body: formData,
-      });
+      const response = await fetchWithTimeout(
+        "/api/extract",
+        {
+          method: "POST",
+          body: formData,
+        },
+        60000
+      );
 
-      const data = (await response.json()) as {
+      const data = await readApiJson<{
         participants?: ExtractedParticipant[];
         error?: string;
-      };
-
-      if (!response.ok) {
-        throw new Error(data.error ?? "Erreur lors de l'extraction.");
-      }
+      }>(response, "Erreur lors de l'extraction.");
 
       const extracted = data.participants ?? [];
       if (extracted.length === 0) {
@@ -232,10 +234,7 @@ export function ExtractionDashboard({
     } catch (err) {
       setBanner({
         type: "error",
-        text:
-          err instanceof Error
-            ? err.message
-            : "Impossible d'analyser la fiche.",
+        text: toUserErrorMessage(err, "Impossible d'analyser la fiche."),
       });
     } finally {
       setIsExtracting(false);

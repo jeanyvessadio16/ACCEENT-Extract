@@ -40,6 +40,7 @@ import {
 } from "@/components/ui/table";
 import { NATIVE_SELECT_CLASS } from "@/components/shared/form-styles";
 import type { Role } from "@/generated/prisma/client";
+import { readApiJson, toUserErrorMessage } from "@/lib/http";
 import { formatUserDisplayName } from "@/lib/supabase/config";
 
 interface AdminUserDTO {
@@ -84,13 +85,10 @@ export function AdminUsersTable({ currentUserId }: AdminUsersTableProps) {
     async function fetchUsers() {
       try {
         const response = await fetch("/api/admin/users", { cache: "no-store" });
-        const data = (await response.json()) as {
+        const data = await readApiJson<{
           users?: AdminUserDTO[];
           error?: string;
-        };
-        if (!response.ok) {
-          throw new Error(data.error ?? "Impossible de charger les comptes.");
-        }
+        }>(response, "Impossible de charger les comptes.");
         if (!cancelled) {
           setUsers(data.users ?? []);
         }
@@ -98,10 +96,10 @@ export function AdminUsersTable({ currentUserId }: AdminUsersTableProps) {
         if (!cancelled) {
           setBanner({
             type: "error",
-            text:
-              err instanceof Error
-                ? err.message
-                : "Impossible de charger les utilisateurs.",
+            text: toUserErrorMessage(
+              err,
+              "Impossible de charger les utilisateurs."
+            ),
           });
         }
       } finally {
@@ -129,13 +127,13 @@ export function AdminUsersTable({ currentUserId }: AdminUsersTableProps) {
         body: JSON.stringify({ role: nextRole }),
       });
 
-      const data = (await response.json()) as {
+      const data = await readApiJson<{
         user?: AdminUserDTO;
         error?: string;
-      };
+      }>(response, "Impossible de modifier le rôle.");
 
-      if (!response.ok || !data.user) {
-        throw new Error(data.error ?? "Impossible de modifier le rôle.");
+      if (!data.user) {
+        throw new Error("Données utilisateur absentes de la réponse.");
       }
 
       setUsers((prev) =>
@@ -148,10 +146,7 @@ export function AdminUsersTable({ currentUserId }: AdminUsersTableProps) {
     } catch (err) {
       setBanner({
         type: "error",
-        text:
-          err instanceof Error
-            ? err.message
-            : "Erreur lors de la mise à jour du rôle.",
+        text: toUserErrorMessage(err, "Erreur lors de la mise à jour du rôle."),
       });
     } finally {
       setUpdatingId(null);
@@ -166,10 +161,10 @@ export function AdminUsersTable({ currentUserId }: AdminUsersTableProps) {
       const response = await fetch(`/api/admin/users/${deleteTarget.id}`, {
         method: "DELETE",
       });
-      const data = (await response.json()) as { error?: string };
-      if (!response.ok) {
-        throw new Error(data.error ?? "Impossible de supprimer l'utilisateur.");
-      }
+      await readApiJson<{ error?: string }>(
+        response,
+        "Impossible de supprimer l'utilisateur."
+      );
       const deletedEmail = deleteTarget.email;
       setUsers((prev) => prev.filter((u) => u.id !== deleteTarget.id));
       setDeleteTarget(null);
@@ -179,9 +174,10 @@ export function AdminUsersTable({ currentUserId }: AdminUsersTableProps) {
       });
     } catch (err) {
       setDeleteOneError(
-        err instanceof Error
-          ? err.message
-          : "Erreur lors de la suppression de l'utilisateur."
+        toUserErrorMessage(
+          err,
+          "Erreur lors de la suppression de l'utilisateur."
+        )
       );
     } finally {
       setIsDeletingOne(false);
@@ -203,16 +199,10 @@ export function AdminUsersTable({ currentUserId }: AdminUsersTableProps) {
         body: JSON.stringify({ confirm: "SUPPRIMER" }),
       });
 
-      const data = (await response.json()) as {
+      const data = await readApiJson<{
         deletedCount?: number;
         error?: string;
-      };
-
-      if (!response.ok) {
-        throw new Error(
-          data.error ?? "Impossible de supprimer les utilisateurs."
-        );
-      }
+      }>(response, "Impossible de supprimer les utilisateurs.");
 
       setUsers((prev) => prev.filter((u) => u.id === currentUserId));
       setBulkOpen(false);
@@ -223,9 +213,7 @@ export function AdminUsersTable({ currentUserId }: AdminUsersTableProps) {
       });
     } catch (err) {
       setBulkError(
-        err instanceof Error
-          ? err.message
-          : "Erreur lors de la suppression groupée."
+        toUserErrorMessage(err, "Erreur lors de la suppression groupée.")
       );
     } finally {
       setIsBulkDeleting(false);

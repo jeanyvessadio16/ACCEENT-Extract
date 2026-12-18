@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { z } from "zod";
-import { readJsonBody } from "@/lib/api";
+import { handleApiError, readJsonBody } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { deleteUserCompletely } from "@/lib/supabase/admin";
 import { requireAuth } from "@/lib/supabase/auth";
@@ -29,10 +29,10 @@ export async function GET() {
 
     return Response.json({ users });
   } catch (error) {
-    console.error("[GET /api/admin/users]", error);
-    return Response.json(
-      { error: "Impossible de charger les utilisateurs." },
-      { status: 500 }
+    return handleApiError(
+      "GET /api/admin/users",
+      error,
+      "Impossible de charger les utilisateurs."
     );
   }
 }
@@ -86,10 +86,10 @@ export async function DELETE(request: Request) {
 
     return Response.json({ ok: true, deletedCount });
   } catch (error) {
-    console.error("[DELETE /api/admin/users]", error);
-    return Response.json(
-      { error: "Impossible de supprimer les utilisateurs." },
-      { status: 500 }
+    return handleApiError(
+      "DELETE /api/admin/users",
+      error,
+      "Impossible de supprimer les utilisateurs."
     );
   }
 }

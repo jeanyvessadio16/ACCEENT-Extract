@@ -4,6 +4,7 @@ import {
   applyOwnershipFilter,
   buildParticipantWhere,
 } from "@/features/participants/filters";
+import { handleApiError } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import {
   GENDER_LABELS,
@@ -147,10 +148,10 @@ export async function GET(request: Request) {
       },
     });
   } catch (error) {
-    console.error("[GET /api/participants/export]", error);
-    return Response.json(
-      { error: "Impossible de générer l'export Excel." },
-      { status: 500 }
+    return handleApiError(
+      "GET /api/participants/export",
+      error,
+      "Impossible de générer l'export Excel."
     );
   }
 }

@@ -10,6 +10,7 @@ import {
   Search,
   Trash2,
   Users,
+  X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -45,6 +46,7 @@ import {
   RESIDENCE_LABELS,
   type ParticipantDTO,
 } from "@/features/participants/schemas";
+import { readApiJson, toUserErrorMessage } from "@/lib/http";
 import { formatUserDisplayName } from "@/lib/supabase/config";
 
 export interface ParticipantFilters {
@@ -114,6 +116,7 @@ export function ParticipantsTable({
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
 
   const [restoringId, setRestoringId] = React.useState<string | null>(null);
+  const [actionError, setActionError] = React.useState<string | null>(null);
 
   const [emptyOpen, setEmptyOpen] = React.useState(false);
   const [emptyConfirmText, setEmptyConfirmText] = React.useState("");
@@ -147,10 +150,10 @@ export function ParticipantsTable({
         : `/api/participants/${deleteTarget.id}`;
 
       const response = await fetch(endpoint, { method: "DELETE" });
-      if (!response.ok) {
-        const data = (await response.json()) as { error?: string };
-        throw new Error(data.error ?? "Suppression impossible.");
-      }
+      await readApiJson<{ error?: string }>(
+        response,
+        "Suppression impossible."
+      );
 
       setDeleteTarget(null);
       if (isTrash) {
@@ -160,7 +163,7 @@ export function ParticipantsTable({
       }
     } catch (err) {
       setDeleteError(
-        err instanceof Error ? err.message : "Erreur lors de la suppression."
+        toUserErrorMessage(err, "Erreur lors de la suppression.")
       );
     } finally {
       setIsDeleting(false);
@@ -169,19 +172,20 @@ export function ParticipantsTable({
 
   async function handleRestore(participant: ParticipantDTO) {
     setRestoringId(participant.id);
+    setActionError(null);
     try {
       const response = await fetch(
         `/api/participants/${participant.id}/restore`,
         { method: "POST" }
       );
-      if (!response.ok) {
-        const data = (await response.json()) as { error?: string };
-        throw new Error(data.error ?? "Restauration impossible.");
-      }
+      await readApiJson<{ error?: string }>(
+        response,
+        "Restauration impossible."
+      );
       await onRestored?.();
     } catch (err) {
-      setDeleteError(
-        err instanceof Error ? err.message : "Erreur lors de la restauration."
+      setActionError(
+        toUserErrorMessage(err, "Erreur lors de la restauration.")
       );
     } finally {
       setRestoringId(null);
@@ -205,21 +209,16 @@ export function ParticipantsTable({
         body: JSON.stringify({ confirm: "VIDER" }),
       });
 
-      const data = (await response.json()) as {
+      const data = await readApiJson<{
         deletedCount?: number;
         error?: string;
-      };
-      if (!response.ok) {
-        throw new Error(data.error ?? "Impossible de vider la corbeille.");
-      }
+      }>(response, "Impossible de vider la corbeille.");
 
       setEmptyOpen(false);
       setEmptyConfirmText("");
       await onEmptiedTrash?.(data.deletedCount ?? participants.length);
     } catch (err) {
-      setEmptyError(
-        err instanceof Error ? err.message : "Erreur lors du vidage."
-      );
+      setEmptyError(toUserErrorMessage(err, "Erreur lors du vidage."));
     } finally {
       setIsEmptying(false);
     }
@@ -240,22 +239,17 @@ export function ParticipantsTable({
         body: JSON.stringify({ confirm: "SUPPRIMER" }),
       });
 
-      const data = (await response.json()) as {
+      const data = await readApiJson<{
         deletedCount?: number;
         error?: string;
-      };
-      if (!response.ok) {
-        throw new Error(
-          data.error ?? "Impossible de supprimer les participants."
-        );
-      }
+      }>(response, "Impossible de supprimer les participants.");
 
       setDeleteAllOpen(false);
       setDeleteAllConfirmText("");
       await onDeletedAll?.(data.deletedCount ?? bulkActiveCount);
     } catch (err) {
       setDeleteAllError(
-        err instanceof Error ? err.message : "Erreur lors de la suppression."
+        toUserErrorMessage(err, "Erreur lors de la suppression.")
       );
     } finally {
       setIsDeletingAll(false);
@@ -332,6 +326,25 @@ export function ParticipantsTable({
         </CardHeader>
 
         <CardContent className="space-y-4">
+          {actionError && (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            >
+              <span>{actionError}</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                onClick={() => setActionError(null)}
+                aria-label="Fermer l'erreur"
+                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+              >
+                <X className="size-3.5" />
+              </Button>
+            </div>
+          )}
+
           {isAdmin && (
             <div className="flex flex-wrap items-center gap-2">
               <div className="inline-flex rounded-lg border bg-muted/30 p-0.5">

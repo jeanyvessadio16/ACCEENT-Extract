@@ -153,7 +153,22 @@ export async function getAppUser(): Promise<AppUser | null> {
 export async function requireAuth(
   allowedRoles?: readonly Role[]
 ): Promise<{ user: AppUser } | { response: Response }> {
-  const user = await getAppUser();
+  let user: AppUser | null;
+  try {
+    user = await getAppUser();
+  } catch (error) {
+    console.error("[requireAuth]", error);
+    return {
+      response: Response.json(
+        {
+          error:
+            "Service d'authentification ou base de données temporairement indisponible.",
+        },
+        { status: 503 }
+      ),
+    };
+  }
+
   if (!user) {
     return {
       response: Response.json(

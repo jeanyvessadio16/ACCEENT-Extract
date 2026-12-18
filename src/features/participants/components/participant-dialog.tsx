@@ -26,6 +26,7 @@ import {
   type ParticipantInput,
   type ResidenceArea,
 } from "@/features/participants/schemas";
+import { readApiJson, toUserErrorMessage } from "@/lib/http";
 
 interface ParticipantDialogProps {
   open: boolean;
@@ -128,17 +129,10 @@ function ParticipantForm({
         body: JSON.stringify(parsed.data satisfies ParticipantInput),
       });
 
-      const data = (await response.json()) as {
-        error?: string;
-        issues?: Array<{ message: string }>;
-      };
-
-      if (!response.ok) {
-        const detail = data.issues?.[0]?.message;
-        throw new Error(
-          detail ?? data.error ?? "Erreur lors de l'enregistrement."
-        );
-      }
+      await readApiJson<{ error?: string }>(
+        response,
+        "Erreur lors de l'enregistrement."
+      );
 
       onCancel();
       await onSaved(
@@ -148,9 +142,7 @@ function ParticipantForm({
       );
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Impossible d'enregistrer le participant."
+        toUserErrorMessage(err, "Impossible d'enregistrer le participant.")
       );
     } finally {
       setIsSubmitting(false);

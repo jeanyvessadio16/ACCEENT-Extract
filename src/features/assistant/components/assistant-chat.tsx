@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { cn } from "cn";
 import {
   AlertCircle,
@@ -22,6 +23,12 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AssistantMessageContent } from "@/features/assistant/components/assistant-message-content";
+import {
+  HttpError,
+  fetchWithTimeout,
+  readApiJson,
+  toUserErrorMessage,
+} from "@/lib/http";
 
 interface ChatMessage {
   id: string;
@@ -124,6 +131,7 @@ export function AssistantChat({
   const [isRecording, setIsRecording] = React.useState(false);
   const [recordingSeconds, setRecordingSeconds] = React.useState(0);
   const [error, setError] = React.useState<string | null>(null);
+  const [isAuthError, setIsAuthError] = React.useState(false);
   const [copiedId, setCopiedId] = React.useState<string | null>(null);
   const [showScrollDown, setShowScrollDown] = React.useState(false);
 
@@ -234,6 +242,7 @@ export function AssistantChat({
 
     setMessages([...previousMessages, optimisticUser]);
     setError(null);
+    setIsAuthError(false);
     setIsSending(true);
     setIsTranscribing(true);
 
@@ -255,21 +264,23 @@ export function AssistantChat({
       );
       formData.append("scope", isAdmin ? scopeRef.current : "mine");
 
-      const response = await fetch("/api/assistant", {
-        method: "POST",
-        body: formData,
-      });
+      const response = await fetchWithTimeout(
+        "/api/assistant",
+        {
+          method: "POST",
+          body: formData,
+        },
+        45000
+      );
 
-      const data = (await response.json()) as {
+      const data = await readApiJson<{
         transcript?: string;
         answer?: string;
         error?: string;
-      };
+      }>(response, "Impossible de traiter votre question vocale.");
 
-      if (!response.ok || !data.answer) {
-        throw new Error(
-          data.error ?? "Impossible de traiter votre question vocale."
-        );
+      if (!data.answer) {
+        throw new Error("Réponse vide reçue depuis l'assistant.");
       }
 
       const finalTranscript = data.transcript?.trim() || "Message vocal";
@@ -286,10 +297,12 @@ export function AssistantChat({
       ]);
     } catch (err) {
       setMessages(previousMessages);
+      setIsAuthError(err instanceof HttpError && err.status === 401);
       setError(
-        err instanceof Error
-          ? err.message
-          : "Erreur lors de l'envoi du message vocal."
+        toUserErrorMessage(
+          err,
+          "Erreur lors de l'envoi du message vocal."
+        )
       );
     } finally {
       setIsTranscribing(false);
@@ -397,27 +410,29 @@ export function AssistantChat({
   }
 
   async function requestCompletion(conversation: ChatMessage[]) {
-    const response = await fetch("/api/assistant", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        messages: conversation.slice(-20).map(({ role, content }) => ({
-          role,
-          content,
-        })),
-        scope: isAdmin ? scope : "mine",
-      }),
-    });
+    const response = await fetchWithTimeout(
+      "/api/assistant",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messages: conversation.slice(-20).map(({ role, content }) => ({
+            role,
+            content,
+          })),
+          scope: isAdmin ? scope : "mine",
+        }),
+      },
+      45000
+    );
 
-    const data = (await response.json()) as {
+    const data = await readApiJson<{
       answer?: string;
       error?: string;
-    };
+    }>(response, "Impossible d'obtenir une réponse de l'assistant.");
 
-    if (!response.ok || !data.answer) {
-      throw new Error(
-        data.error ?? "Impossible d'obtenir une réponse de l'assistant."
-      );
+    if (!data.answer) {
+      throw new Error("Réponse vide reçue depuis l'assistant.");
     }
 
     return data.answer;
@@ -440,6 +455,7 @@ export function AssistantChat({
     setInput("");
     resetTextareaHeight();
     setError(null);
+    setIsAuthError(false);
     setIsTranscribing(false);
     setIsSending(true);
 
@@ -457,10 +473,12 @@ export function AssistantChat({
     } catch (err) {
       setMessages(previousMessages);
       setInput(trimmed);
+      setIsAuthError(err instanceof HttpError && err.status === 401);
       setError(
-        err instanceof Error
-          ? err.message
-          : "Erreur lors de la communication avec l'assistant."
+        toUserErrorMessage(
+          err,
+          "Erreur lors de la communication avec l'assistant."
+        )
       );
     } finally {
       setIsSending(false);
@@ -477,6 +495,7 @@ export function AssistantChat({
 
     setMessages(withoutLast);
     setError(null);
+    setIsAuthError(false);
     setIsTranscribing(false);
     setIsSending(true);
 
@@ -493,10 +512,9 @@ export function AssistantChat({
       ]);
     } catch (err) {
       setMessages(previousMessages);
+      setIsAuthError(err instanceof HttpError && err.status === 401);
       setError(
-        err instanceof Error
-          ? err.message
-          : "Impossible de régénérer la réponse."
+        toUserErrorMessage(err, "Impossible de régénérer la réponse.")
       );
     } finally {
       setIsSending(false);
@@ -828,15 +846,26 @@ export function AssistantChat({
         >
           {error && (
             <div className="flex items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <AlertCircle className="size-4 shrink-0" />
                 <span>{error}</span>
+                {isAuthError && (
+                  <Link
+                    href="/login"
+                    className="font-medium underline underline-offset-4 hover:opacity-80"
+                  >
+                    Se reconnecter
+                  </Link>
+                )}
               </div>
               <Button
                 type="button"
                 variant="ghost"
                 size="icon-xs"
-                onClick={() => setError(null)}
+                onClick={() => {
+                  setError(null);
+                  setIsAuthError(false);
+                }}
                 aria-label="Fermer l'erreur"
                 className="text-destructive hover:bg-destructive/10 hover:text-destructive"
               >

@@ -66,11 +66,22 @@ const EXTRACTION_JSON_SCHEMA = {
   additionalProperties: false,
 };
 
+export class GeminiAppError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status = 502) {
+    super(message);
+    this.name = "GeminiAppError";
+    this.status = status;
+  }
+}
+
 function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY ?? process.env.Gemini_API_Key;
   if (!apiKey) {
-    throw new Error(
-      "Clé API Gemini manquante. Définissez GEMINI_API_KEY (ou Gemini_API_Key) dans .env.local."
+    throw new GeminiAppError(
+      "Le service IA n'est pas configuré. Contactez un administrateur.",
+      503
     );
   }
   return new GoogleGenAI({ apiKey });
@@ -108,14 +119,20 @@ export async function extractParticipantsFromFile(
 
   const rawText = response.text?.trim();
   if (!rawText) {
-    throw new Error("Réponse vide reçue depuis Gemini lors de l'extraction.");
+    throw new GeminiAppError(
+      "Réponse vide reçue depuis Gemini lors de l'extraction.",
+      502
+    );
   }
 
   let parsedJson: unknown;
   try {
     parsedJson = JSON.parse(rawText);
   } catch {
-    throw new Error("Impossible d'analyser la réponse JSON retournée par Gemini.");
+    throw new GeminiAppError(
+      "Impossible d'analyser la réponse JSON retournée par Gemini.",
+      502
+    );
   }
 
   const rawArray = Array.isArray(parsedJson)
@@ -128,7 +145,10 @@ export async function extractParticipantsFromFile(
       : null;
 
   if (!rawArray) {
-    throw new Error("Format de réponse Gemini inattendu : liste de participants absente.");
+    throw new GeminiAppError(
+      "Format de réponse Gemini inattendu : liste de participants absente.",
+      502
+    );
   }
 
   const results: ExtractedParticipant[] = [];
@@ -192,7 +212,7 @@ export async function askGeminiAssistant(
 
   const answer = response.text?.trim();
   if (!answer) {
-    throw new Error("Réponse vide reçue depuis Gemini.");
+    throw new GeminiAppError("Réponse vide reçue depuis Gemini.", 502);
   }
 
   return answer;
@@ -263,19 +283,25 @@ export async function askGeminiAssistantWithAudio(
 
   const rawText = response.text?.trim();
   if (!rawText) {
-    throw new Error("Réponse vide reçue depuis Gemini lors de l'analyse vocale.");
+    throw new GeminiAppError(
+      "Réponse vide reçue depuis Gemini lors de l'analyse vocale.",
+      502
+    );
   }
 
   let parsedJson: unknown;
   try {
     parsedJson = JSON.parse(rawText);
   } catch {
-    throw new Error("Impossible d'analyser la réponse JSON retournée par Gemini.");
+    throw new GeminiAppError(
+      "Impossible d'analyser la réponse JSON retournée par Gemini.",
+      502
+    );
   }
 
   const parsed = assistantVoiceResponseSchema.safeParse(parsedJson);
   if (!parsed.success) {
-    throw new Error("Format de réponse vocale Gemini invalide.");
+    throw new GeminiAppError("Format de réponse vocale Gemini invalide.", 502);
   }
 
   return parsed.data;
