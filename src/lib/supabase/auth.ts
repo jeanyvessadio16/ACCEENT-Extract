@@ -1,3 +1,4 @@
+import { io } from "next/cache";
 import { Prisma, type Role } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase/server";
@@ -34,6 +35,9 @@ function readOptionalMetadataString(
  * Returns `null` when unauthenticated or when verification fails.
  */
 export async function getAuthUser(): Promise<AuthUser | null> {
+  // With Cache Components + Partial Prefetching, cookies() can resolve during
+  // runtime prerendering before getClaims() calls Date.now() to check JWT expiry.
+  await io();
   const supabase = await createClient();
   const { data, error } = await supabase.auth.getClaims();
 
