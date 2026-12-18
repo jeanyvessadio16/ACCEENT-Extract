@@ -14,6 +14,7 @@ import {
   PenLine,
   Plus,
   ScanText,
+  Shield,
   ShieldCheck,
   Sparkles,
   Users,
@@ -34,6 +35,7 @@ import {
   type ParticipantFilters,
 } from "@/components/participants-table";
 import { ReviewTable, type ReviewRow } from "@/components/review-table";
+import type { Role } from "@/generated/prisma/client";
 import type {
   ExtractedParticipant,
   ParticipantDTO,
@@ -67,12 +69,18 @@ function buildQueryString(filters: ParticipantFilters): string {
 interface ExtractionDashboardProps {
   initialTab?: ActiveTab;
   userEmail?: string | null;
+  userFullName?: string | null;
+  userRole?: Role;
 }
 
 export function ExtractionDashboard({
   initialTab = "extract",
   userEmail,
+  userFullName,
+  userRole = "AUTHOR",
 }: ExtractionDashboardProps) {
+  const isAdmin = userRole === "ADMIN";
+  const displayUser = userFullName ?? userEmail;
   const router = useRouter();
   const [activeTab, setActiveTab] = React.useState<ActiveTab>(initialTab);
   const [isSigningOut, setIsSigningOut] = React.useState(false);
@@ -252,14 +260,32 @@ export function ExtractionDashboard({
           </Link>
 
           <div className="flex flex-wrap items-center gap-2">
-            {userEmail && (
-              <Badge
+            {displayUser && (
+              <div className="hidden items-center gap-1.5 sm:flex">
+                <Badge
+                  variant="outline"
+                  className="max-w-48 truncate"
+                  title={userEmail ?? displayUser}
+                >
+                  {displayUser}
+                </Badge>
+                <Badge
+                  variant={isAdmin ? "default" : "secondary"}
+                >
+                  {isAdmin ? "Admin" : "Auteur"}
+                </Badge>
+              </div>
+            )}
+            {isAdmin && (
+              <Button
                 variant="outline"
-                className="hidden max-w-52 truncate sm:inline-flex"
-                title={userEmail}
+                size="sm"
+                nativeButton={false}
+                render={<Link href="/admin/users" />}
               >
-                {userEmail}
-              </Badge>
+                <Shield className="size-4" />
+                Utilisateurs
+              </Button>
             )}
             <Button
               type="button"
@@ -527,6 +553,7 @@ export function ExtractionDashboard({
             filters={filters}
             onFiltersChange={setFilters}
             exportHref={exportHref}
+            canDelete={isAdmin}
             onEdit={(participant) => {
               setEditingParticipant(participant);
               setDialogOpen(true);

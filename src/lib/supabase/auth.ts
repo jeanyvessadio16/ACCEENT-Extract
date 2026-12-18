@@ -1,8 +1,27 @@
+import { Prisma, type Role } from "@/generated/prisma/client";
+import { prisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase/server";
 
 export interface AuthUser {
   id: string;
   email: string | null;
+  fullName: string | null;
+}
+
+export interface AppUser {
+  id: string;
+  email: string;
+  fullName: string | null;
+  role: Role;
+}
+
+function readOptionalFullName(claims: Record<string, unknown>): string | null {
+  const meta = claims.user_metadata;
+  if (typeof meta !== "object" || meta === null) return null;
+  const raw = (meta as Record<string, unknown>).full_name;
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
 }
 
 /**
@@ -17,22 +36,102 @@ export async function getAuthUser(): Promise<AuthUser | null> {
     return null;
   }
 
+  const claims = data.claims as Record<string, unknown>;
   return {
     id: data.claims.sub,
-    email: typeof data.claims.email === "string" ? data.claims.email : null,
+    email: typeof claims.email === "string" ? claims.email : null,
+    fullName: readOptionalFullName(claims),
   };
 }
 
 /**
- * Defense-in-depth guard for API Route Handlers. Returns a 401 Response if unauthenticated.
+ * Verifies the Supabase session and ensures a corresponding `User` row exists in PostgreSQL.
+ * The very first user provisioned receives `ADMIN`; subsequent users receive `AUTHOR`.
+ * Role authorization is always read from PostgreSQL, never from `user_metadata`.
  */
-export async function requireAuthResponse(): Promise<Response | null> {
-  const user = await getAuthUser();
-  if (!user) {
-    return Response.json(
-      { error: "Authentification requise." },
-      { status: 401 }
-    );
+export async function getAppUser(): Promise<AppUser | null> {
+  const authUser = await getAuthUser();
+  if (!authUser || !authUser.email) {
+    return null;
   }
-  return null;
+
+  const existing = await prisma.user.findUnique({
+    where: { id: authUser.id },
+    select: { id: true, email: true, fullName: true, role: true },
+  });
+
+  if (existing) {
+    const emailChanged = existing.email !== authUser.email;
+    const shouldPopulateName =
+      existing.fullName === null && authUser.fullName !== null;
+
+    if (emailChanged || shouldPopulateName) {
+      return prisma.user.update({
+        where: { id: existing.id },
+        data: {
+          ...(emailChanged ? { email: authUser.email } : {}),
+          ...(shouldPopulateName ? { fullName: authUser.fullName } : {}),
+        },
+        select: { id: true, email: true, fullName: true, role: true },
+      });
+    }
+
+    return existing;
+  }
+
+  const existingCount = await prisma.user.count();
+  const assignedRole: Role = existingCount === 0 ? "ADMIN" : "AUTHOR";
+
+  try {
+    return await prisma.user.create({
+      data: {
+        id: authUser.id,
+        email: authUser.email,
+        fullName: authUser.fullName,
+        role: assignedRole,
+      },
+      select: { id: true, email: true, fullName: true, role: true },
+    });
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      return prisma.user.findUnique({
+        where: { id: authUser.id },
+        select: { id: true, email: true, fullName: true, role: true },
+      });
+    }
+    throw error;
+  }
+}
+
+/**
+ * Defense-in-depth guard for Route Handlers.
+ * Returns `{ user }` when authenticated (and authorized for `allowedRoles`),
+ * or `{ response }` with HTTP 401/403.
+ */
+export async function requireAuth(
+  allowedRoles?: readonly Role[]
+): Promise<{ user: AppUser } | { response: Response }> {
+  const user = await getAppUser();
+  if (!user) {
+    return {
+      response: Response.json(
+        { error: "Authentification requise." },
+        { status: 401 }
+      ),
+    };
+  }
+
+  if (allowedRoles && !allowedRoles.includes(user.role)) {
+    return {
+      response: Response.json(
+        { error: "Accès refusé : rôle insuffisant." },
+        { status: 403 }
+      ),
+    };
+  }
+
+  return { user };
 }

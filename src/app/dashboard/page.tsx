@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { Loader2 } from "lucide-react";
 import { DashboardClient } from "@/app/dashboard/dashboard-client";
-import { getAuthUser } from "@/lib/supabase/auth";
+import { getAppUser } from "@/lib/supabase/auth";
 
 export const metadata: Metadata = {
   title: "Tableau de bord — ACCEENT Extraction",
@@ -12,12 +12,18 @@ export const metadata: Metadata = {
 };
 
 async function ProtectedDashboard() {
-  const user = await getAuthUser();
+  const user = await getAppUser();
   if (!user) {
     redirect("/login");
   }
 
-  return <DashboardClient userEmail={user.email} />;
+  return (
+    <DashboardClient
+      userEmail={user.email}
+      userFullName={user.fullName}
+      userRole={user.role}
+    />
+  );
 }
 
 export default function DashboardPage() {

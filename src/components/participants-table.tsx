@@ -59,6 +59,7 @@ interface ParticipantsTableProps {
   onEdit: (participant: ParticipantDTO) => void;
   onDeleted: () => Promise<void> | void;
   exportHref: string;
+  canDelete?: boolean;
 }
 
 function YesNoBadge({ value }: { value: boolean | null }) {
@@ -86,6 +87,7 @@ export function ParticipantsTable({
   onEdit,
   onDeleted,
   exportHref,
+  canDelete = false,
 }: ParticipantsTableProps) {
   const [deleteTarget, setDeleteTarget] = React.useState<ParticipantDTO | null>(
     null
@@ -324,19 +326,21 @@ export function ParticipantsTable({
                           >
                             <Pencil className="size-4" />
                           </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            onClick={() => {
-                              setDeleteError(null);
-                              setDeleteTarget(p);
-                            }}
-                            aria-label={`Supprimer ${p.fullName}`}
-                            className="text-muted-foreground hover:text-destructive"
-                          >
-                            <Trash2 className="size-4" />
-                          </Button>
+                          {canDelete && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              onClick={() => {
+                                setDeleteError(null);
+                                setDeleteTarget(p);
+                              }}
+                              aria-label={`Supprimer ${p.fullName}`}
+                              className="text-muted-foreground hover:text-destructive"
+                            >
+                              <Trash2 className="size-4" />
+                            </Button>
+                          )}
                         </div>
                       </TableCell>
                     </TableRow>

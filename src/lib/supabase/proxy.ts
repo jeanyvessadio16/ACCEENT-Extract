@@ -43,7 +43,10 @@ export async function updateSession(request: NextRequest) {
     return response;
   }
 
-  if (pathname.startsWith("/dashboard") && !isAuthenticated) {
+  if (
+    (pathname.startsWith("/dashboard") || pathname.startsWith("/admin")) &&
+    !isAuthenticated
+  ) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
     loginUrl.searchParams.set("next", `${pathname}${search}`);

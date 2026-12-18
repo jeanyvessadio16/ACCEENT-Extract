@@ -1,5 +1,6 @@
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { connection, NextResponse } from "next/server";
+import { getAppUser } from "@/lib/supabase/auth";
 import { sanitizeNextPath } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 
@@ -30,11 +31,13 @@ export async function GET(request: Request) {
       token_hash: tokenHash,
     });
     if (!error) {
+      await getAppUser();
       return NextResponse.redirect(new URL(nextPath, url.origin));
     }
   } else if (code) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
+      await getAppUser();
       return NextResponse.redirect(new URL(nextPath, url.origin));
     }
   }

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { requireAuthResponse } from "@/lib/supabase/auth";
+import { requireAuth } from "@/lib/supabase/auth";
 import { participantPatchSchema } from "@/lib/schemas/participant";
 
 const uuidSchema = z.uuid("Identifiant participant invalide");
@@ -11,8 +11,8 @@ interface RouteContext {
 }
 
 export async function PATCH(request: Request, context: RouteContext) {
-  const unauthorized = await requireAuthResponse();
-  if (unauthorized) return unauthorized;
+  const auth = await requireAuth();
+  if ("response" in auth) return auth.response;
 
   try {
     const { id } = await context.params;
@@ -76,8 +76,8 @@ export async function PATCH(request: Request, context: RouteContext) {
 }
 
 export async function DELETE(_request: Request, context: RouteContext) {
-  const unauthorized = await requireAuthResponse();
-  if (unauthorized) return unauthorized;
+  const auth = await requireAuth(["ADMIN"]);
+  if ("response" in auth) return auth.response;
 
   try {
     const { id } = await context.params;
