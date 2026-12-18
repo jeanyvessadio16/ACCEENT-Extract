@@ -57,12 +57,16 @@ const ACCEPTED_MIME_TYPES = new Set([
   "application/pdf",
 ]);
 
-function buildQueryString(filters: ParticipantFilters): string {
+function buildQueryString(
+  filters: ParticipantFilters,
+  isAdmin: boolean
+): string {
   const params = new URLSearchParams();
   if (filters.q.trim()) params.set("q", filters.q.trim());
   if (filters.gender) params.set("gender", filters.gender);
   if (filters.residenceArea) params.set("residenceArea", filters.residenceArea);
   if (filters.consentGiven) params.set("consentGiven", filters.consentGiven);
+  if (isAdmin && filters.scope === "mine") params.set("scope", "mine");
   const qs = params.toString();
   return qs ? `?${qs}` : "";
 }
@@ -98,6 +102,7 @@ export function ExtractionDashboard({
     gender: "",
     residenceArea: "",
     consentGiven: "",
+    scope: isAdmin ? "all" : "mine",
   });
 
   const [selectedFile, setSelectedFile] = React.useState<File | null>(null);
@@ -121,7 +126,10 @@ export function ExtractionDashboard({
     };
   }, [previewUrl]);
 
-  const queryString = React.useMemo(() => buildQueryString(filters), [filters]);
+  const queryString = React.useMemo(
+    () => buildQueryString(filters, isAdmin),
+    [filters, isAdmin]
+  );
   const exportHref = `/api/participants/export${queryString}`;
 
   const fetchParticipants = React.useCallback(async () => {
@@ -560,7 +568,8 @@ export function ExtractionDashboard({
             filters={filters}
             onFiltersChange={setFilters}
             exportHref={exportHref}
-            canDelete={isAdmin}
+            isAdmin={isAdmin}
+            canDelete={true}
             onEdit={(participant) => {
               setEditingParticipant(participant);
               setDialogOpen(true);

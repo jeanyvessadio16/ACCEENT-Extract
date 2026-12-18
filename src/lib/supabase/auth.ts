@@ -100,7 +100,7 @@ export async function getAppUser(): Promise<AppUser | null> {
   const assignedRole: Role = existingCount === 0 ? "ADMIN" : "AUTHOR";
 
   try {
-    return await prisma.user.create({
+    const created = await prisma.user.create({
       data: {
         id: authUser.id,
         email: authUser.email,
@@ -110,6 +110,15 @@ export async function getAppUser(): Promise<AppUser | null> {
       },
       select: selectFields,
     });
+
+    if (assignedRole === "ADMIN") {
+      await prisma.participant.updateMany({
+        where: { userId: null },
+        data: { userId: created.id },
+      });
+    }
+
+    return created;
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&

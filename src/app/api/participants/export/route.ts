@@ -1,12 +1,16 @@
 import { connection } from "next/server";
 import writeXlsxFile, { type Row } from "write-excel-file/node";
-import { buildParticipantWhere } from "@/lib/participant-filters";
+import {
+  applyOwnershipFilter,
+  buildParticipantWhere,
+} from "@/lib/participant-filters";
 import { prisma } from "@/lib/prisma";
-import { requireAuth } from "@/lib/supabase/auth";
 import {
   GENDER_LABELS,
   RESIDENCE_LABELS,
 } from "@/lib/schemas/participant";
+import { requireAuth } from "@/lib/supabase/auth";
+import { formatUserDisplayName } from "@/lib/supabase/config";
 
 function formatBooleanLabel(value: boolean | null): string {
   if (value === true) return "Oui";
@@ -21,11 +25,30 @@ export async function GET(request: Request) {
 
   try {
     const { searchParams } = new URL(request.url);
-    const where = buildParticipantWhere(searchParams);
+    const scopeParam = searchParams.get("scope");
+    const where = applyOwnershipFilter(
+      buildParticipantWhere(searchParams),
+      auth.user,
+      scopeParam
+    );
+
+    const includeOwnerColumn =
+      auth.user.role === "ADMIN" && scopeParam !== "mine";
 
     const participants = await prisma.participant.findMany({
       where,
       orderBy: { createdAt: "asc" },
+      include: includeOwnerColumn
+        ? {
+            user: {
+              select: {
+                firstName: true,
+                lastName: true,
+                email: true,
+              },
+            },
+          }
+        : undefined,
     });
 
     const headerStyle = {
@@ -45,46 +68,69 @@ export async function GET(request: Request) {
       { value: "Milieu de résidence", ...headerStyle },
       { value: "Consentement", ...headerStyle },
       { value: "Émargement", ...headerStyle },
+      ...(includeOwnerColumn
+        ? [{ value: "Ajouté par", ...headerStyle }]
+        : []),
       { value: "Date d'ajout", ...headerStyle },
     ];
 
-    const dataRows: Row[] = participants.map((p, index) => [
-      { type: Number, value: index + 1 },
-      { type: String, value: p.fullName },
-      { type: String, value: p.phone ?? "" },
-      { type: String, value: p.gender ? GENDER_LABELS[p.gender] : "" },
-      p.age !== null ? { type: Number, value: p.age } : { type: String, value: "" },
-      { type: String, value: formatBooleanLabel(p.hasDisability) },
-      { type: String, value: p.email ?? "" },
-      {
-        type: String,
-        value: p.residenceArea ? RESIDENCE_LABELS[p.residenceArea] : "",
-      },
-      { type: String, value: formatBooleanLabel(p.consentGiven) },
-      { type: String, value: p.hasSigned ? "Signé" : "Non signé" },
-      {
-        type: Date,
-        value: p.createdAt,
-        format: "dd/mm/yyyy",
-      },
-    ]);
+    const dataRows: Row[] = participants.map((p, index) => {
+      const ownerCell: Row = includeOwnerColumn
+        ? [
+            {
+              type: String,
+              value:
+                "user" in p && p.user
+                  ? (formatUserDisplayName(p.user) ?? "—")
+                  : "—",
+            },
+          ]
+        : [];
+
+      return [
+        { type: Number, value: index + 1 },
+        { type: String, value: p.fullName },
+        { type: String, value: p.phone ?? "" },
+        { type: String, value: p.gender ? GENDER_LABELS[p.gender] : "" },
+        p.age !== null
+          ? { type: Number, value: p.age }
+          : { type: String, value: "" },
+        { type: String, value: formatBooleanLabel(p.hasDisability) },
+        { type: String, value: p.email ?? "" },
+        {
+          type: String,
+          value: p.residenceArea ? RESIDENCE_LABELS[p.residenceArea] : "",
+        },
+        { type: String, value: formatBooleanLabel(p.consentGiven) },
+        { type: String, value: p.hasSigned ? "Signé" : "Non signé" },
+        ...ownerCell,
+        {
+          type: Date,
+          value: p.createdAt,
+          format: "dd/mm/yyyy",
+        },
+      ];
+    });
+
+    const columns = [
+      { width: 6 },
+      { width: 28 },
+      { width: 18 },
+      { width: 10 },
+      { width: 8 },
+      { width: 22 },
+      { width: 30 },
+      { width: 20 },
+      { width: 15 },
+      { width: 14 },
+      ...(includeOwnerColumn ? [{ width: 24 }] : []),
+      { width: 14 },
+    ];
 
     const buffer = await writeXlsxFile([headerRow, ...dataRows], {
       sheet: "Participants",
       stickyRowsCount: 1,
-      columns: [
-        { width: 6 },
-        { width: 28 },
-        { width: 18 },
-        { width: 10 },
-        { width: 8 },
-        { width: 22 },
-        { width: 30 },
-        { width: 20 },
-        { width: 15 },
-        { width: 14 },
-        { width: 14 },
-      ],
+      columns,
     }).toBuffer();
 
     const dateStamp = new Date().toISOString().slice(0, 10);

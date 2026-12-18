@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { requireAuth } from "@/lib/supabase/auth";
 import { participantPatchSchema } from "@/lib/schemas/participant";
+import { requireAuth } from "@/lib/supabase/auth";
 
 const uuidSchema = z.uuid("Identifiant participant invalide");
 
@@ -51,8 +51,13 @@ export async function PATCH(request: Request, context: RouteContext) {
       );
     }
 
+    const where: Prisma.ParticipantWhereUniqueInput =
+      auth.user.role === "ADMIN"
+        ? { id: idCheck.data }
+        : { id: idCheck.data, userId: auth.user.id };
+
     const participant = await prisma.participant.update({
-      where: { id: idCheck.data },
+      where,
       data,
     });
 
@@ -76,7 +81,7 @@ export async function PATCH(request: Request, context: RouteContext) {
 }
 
 export async function DELETE(_request: Request, context: RouteContext) {
-  const auth = await requireAuth(["ADMIN"]);
+  const auth = await requireAuth();
   if ("response" in auth) return auth.response;
 
   try {
@@ -89,9 +94,12 @@ export async function DELETE(_request: Request, context: RouteContext) {
       );
     }
 
-    await prisma.participant.delete({
-      where: { id: idCheck.data },
-    });
+    const where: Prisma.ParticipantWhereUniqueInput =
+      auth.user.role === "ADMIN"
+        ? { id: idCheck.data }
+        : { id: idCheck.data, userId: auth.user.id };
+
+    await prisma.participant.delete({ where });
 
     return Response.json({ ok: true });
   } catch (error) {

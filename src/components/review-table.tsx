@@ -23,6 +23,14 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -87,6 +95,11 @@ export function ReviewTable({
   const [showPreview, setShowPreview] = React.useState(true);
   const [isSaving, setIsSaving] = React.useState(false);
   const [saveError, setSaveError] = React.useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = React.useState<{
+    localId: string;
+    index: number;
+    fullName: string;
+  } | null>(null);
 
   const issueCount = rows.filter(
     (r) =>
@@ -169,6 +182,7 @@ export function ReviewTable({
   }
 
   return (
+    <>
     <Card>
       <CardHeader className="border-b">
         <div className="space-y-1">
@@ -396,7 +410,13 @@ export function ReviewTable({
                           type="button"
                           variant="ghost"
                           size="icon-sm"
-                          onClick={() => removeRow(row.localId)}
+                          onClick={() =>
+                            setDeleteTarget({
+                              localId: row.localId,
+                              index: index + 1,
+                              fullName: row.fullName.trim(),
+                            })
+                          }
                           aria-label={`Supprimer la ligne ${index + 1}`}
                           className="text-muted-foreground hover:text-destructive"
                         >
@@ -447,5 +467,47 @@ export function ReviewTable({
         </div>
       </CardContent>
     </Card>
+
+    <Dialog
+      open={deleteTarget !== null}
+      onOpenChange={(open) => {
+        if (!open) setDeleteTarget(null);
+      }}
+    >
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Confirmer la suppression</DialogTitle>
+          <DialogDescription>
+            Voulez-vous vraiment retirer{" "}
+            <span className="font-medium text-foreground">
+              {deleteTarget?.fullName || `la ligne ${deleteTarget?.index}`}
+            </span>{" "}
+            de la liste extraite ?
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setDeleteTarget(null)}
+          >
+            Annuler
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            onClick={() => {
+              if (deleteTarget) {
+                removeRow(deleteTarget.localId);
+                setDeleteTarget(null);
+              }
+            }}
+          >
+            Supprimer la ligne
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  </>
   );
 }

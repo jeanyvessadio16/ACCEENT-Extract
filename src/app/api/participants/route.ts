@@ -1,11 +1,14 @@
 import { connection } from "next/server";
-import { buildParticipantWhere } from "@/lib/participant-filters";
+import {
+  applyOwnershipFilter,
+  buildParticipantWhere,
+} from "@/lib/participant-filters";
 import { prisma } from "@/lib/prisma";
-import { requireAuth } from "@/lib/supabase/auth";
 import {
   createParticipantsBatchSchema,
   participantInputSchema,
 } from "@/lib/schemas/participant";
+import { requireAuth } from "@/lib/supabase/auth";
 
 export async function GET(request: Request) {
   await connection();
@@ -14,11 +17,28 @@ export async function GET(request: Request) {
 
   try {
     const { searchParams } = new URL(request.url);
-    const where = buildParticipantWhere(searchParams);
+    const where = applyOwnershipFilter(
+      buildParticipantWhere(searchParams),
+      auth.user,
+      searchParams.get("scope")
+    );
 
     const participants = await prisma.participant.findMany({
       where,
       orderBy: { createdAt: "desc" },
+      include:
+        auth.user.role === "ADMIN"
+          ? {
+              user: {
+                select: {
+                  id: true,
+                  firstName: true,
+                  lastName: true,
+                  email: true,
+                },
+              },
+            }
+          : undefined,
     });
 
     return Response.json({ participants });
@@ -58,7 +78,10 @@ export async function POST(request: Request) {
       }
 
       const created = await prisma.participant.createManyAndReturn({
-        data: parsed.data.participants,
+        data: parsed.data.participants.map((p) => ({
+          ...p,
+          userId: auth.user.id,
+        })),
       });
 
       return Response.json(
@@ -82,7 +105,10 @@ export async function POST(request: Request) {
     }
 
     const participant = await prisma.participant.create({
-      data: parsed.data,
+      data: {
+        ...parsed.data,
+        userId: auth.user.id,
+      },
     });
 
     return Response.json({ participant }, { status: 201 });

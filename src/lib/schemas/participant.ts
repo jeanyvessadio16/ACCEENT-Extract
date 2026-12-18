@@ -180,8 +180,17 @@ export const createParticipantsBatchSchema = z.object({
     .max(200, "Maximum 200 participants par enregistrement"),
 });
 
+export interface ParticipantOwnerDTO {
+  id: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string;
+}
+
 export interface ParticipantDTO {
   id: string;
+  userId?: string | null;
+  user?: ParticipantOwnerDTO | null;
   fullName: string;
   phone: string | null;
   gender: Gender | null;

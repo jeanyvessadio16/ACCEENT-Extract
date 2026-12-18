@@ -43,12 +43,14 @@ import {
   RESIDENCE_LABELS,
   type ParticipantDTO,
 } from "@/lib/schemas/participant";
+import { formatUserDisplayName } from "@/lib/supabase/config";
 
 export interface ParticipantFilters {
   q: string;
   gender: string;
   residenceArea: string;
   consentGiven: string;
+  scope: "all" | "mine";
 }
 
 interface ParticipantsTableProps {
@@ -59,6 +61,7 @@ interface ParticipantsTableProps {
   onEdit: (participant: ParticipantDTO) => void;
   onDeleted: () => Promise<void> | void;
   exportHref: string;
+  isAdmin?: boolean;
   canDelete?: boolean;
 }
 
@@ -87,13 +90,16 @@ export function ParticipantsTable({
   onEdit,
   onDeleted,
   exportHref,
-  canDelete = false,
+  isAdmin = false,
+  canDelete = true,
 }: ParticipantsTableProps) {
   const [deleteTarget, setDeleteTarget] = React.useState<ParticipantDTO | null>(
     null
   );
   const [isDeleting, setIsDeleting] = React.useState(false);
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
+
+  const showOwnerColumn = isAdmin && filters.scope !== "mine";
 
   const hasActiveFilters =
     filters.q.trim().length > 0 ||
@@ -134,8 +140,9 @@ export function ParticipantsTable({
               <Badge variant="secondary">{participants.length}</Badge>
             </div>
             <CardDescription>
-              Recherchez, filtrez, modifiez ou exportez les participants vers
-              Excel.
+              {isAdmin
+                ? "Consultez tous les participants ou uniquement les vôtres, modifiez, supprimez ou exportez vers Excel."
+                : "Gérez votre espace indépendant : recherchez, modifiez, supprimez ou exportez vos participants vers Excel."}
             </CardDescription>
           </div>
           <CardAction>
@@ -152,6 +159,33 @@ export function ParticipantsTable({
         </CardHeader>
 
         <CardContent className="space-y-4">
+          {isAdmin && (
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-lg border bg-muted/30 p-0.5">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant={filters.scope === "all" ? "default" : "ghost"}
+                  onClick={() =>
+                    onFiltersChange((prev) => ({ ...prev, scope: "all" }))
+                  }
+                >
+                  Tous les participants
+                </Button>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant={filters.scope === "mine" ? "default" : "ghost"}
+                  onClick={() =>
+                    onFiltersChange((prev) => ({ ...prev, scope: "mine" }))
+                  }
+                >
+                  Mes participants
+                </Button>
+              </div>
+            </div>
+          )}
+
           <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-[1fr_160px_160px_170px_auto]">
             <div className="relative">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -223,6 +257,7 @@ export function ParticipantsTable({
                     gender: "",
                     residenceArea: "",
                     consentGiven: "",
+                    scope: isAdmin ? "all" : "mine",
                   })
                 }
               >
@@ -266,6 +301,7 @@ export function ParticipantsTable({
                     <TableHead>Milieu</TableHead>
                     <TableHead>Consentement</TableHead>
                     <TableHead>Émargement</TableHead>
+                    {showOwnerColumn && <TableHead>Ajouté par</TableHead>}
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -315,6 +351,11 @@ export function ParticipantsTable({
                           <Badge variant="secondary">Non signé</Badge>
                         )}
                       </TableCell>
+                      {showOwnerColumn && (
+                        <TableCell className="text-xs text-muted-foreground">
+                          {p.user ? (formatUserDisplayName(p.user) ?? "—") : "—"}
+                        </TableCell>
+                      )}
                       <TableCell className="text-right">
                         <div className="inline-flex items-center gap-1">
                           <Button
@@ -360,12 +401,22 @@ export function ParticipantsTable({
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Supprimer le participant ?</DialogTitle>
+            <DialogTitle>Confirmer la suppression</DialogTitle>
             <DialogDescription>
-              Cette action supprimera définitivement{" "}
+              Cette action est irréversible et supprimera définitivement{" "}
               <span className="font-medium text-foreground">
                 {deleteTarget?.fullName}
-              </span>{" "}
+              </span>
+              {(deleteTarget?.phone || deleteTarget?.email) && (
+                <span>
+                  {" "}
+                  (
+                  {[deleteTarget.phone, deleteTarget.email]
+                    .filter(Boolean)
+                    .join(" • ")}
+                  )
+                </span>
+              )}{" "}
               de la base de données.
             </DialogDescription>
           </DialogHeader>

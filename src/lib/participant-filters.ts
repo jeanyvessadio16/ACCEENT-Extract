@@ -1,4 +1,4 @@
-import type { Prisma } from "@/generated/prisma/client";
+import type { Prisma, Role } from "@/generated/prisma/client";
 import {
   genderSchema,
   residenceAreaSchema,
@@ -42,5 +42,21 @@ export function buildParticipantWhere(
     where.consentGiven = null;
   }
 
+  return where;
+}
+
+/**
+ * Enforces row-level ownership:
+ * - `AUTHOR` can only access their own participants (`userId === user.id`).
+ * - `ADMIN` sees all participants by default, or only their own when `scopeParam === "mine"`.
+ */
+export function applyOwnershipFilter(
+  where: Prisma.ParticipantWhereInput,
+  user: { id: string; role: Role },
+  scopeParam: string | null
+): Prisma.ParticipantWhereInput {
+  if (user.role === "AUTHOR" || scopeParam === "mine") {
+    where.userId = user.id;
+  }
   return where;
 }

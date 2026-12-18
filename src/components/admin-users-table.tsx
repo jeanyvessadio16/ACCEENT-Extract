@@ -159,9 +159,10 @@ export function AdminUsersTable({ currentUserId }: AdminUsersTableProps) {
             <Badge variant="secondary">{users.length}</Badge>
           </div>
           <CardDescription>
-            Les comptes <strong>ADMIN</strong> gèrent les utilisateurs et peuvent
-            supprimer des participants. Les comptes <strong>AUTHOR</strong>{" "}
-            extraient, créent, modifient et exportent les fiches.
+            Les comptes <strong>ADMIN</strong> voient et gèrent tous les
+            participants ainsi que les rôles. Les comptes <strong>AUTHOR</strong>{" "}
+            disposent d&apos;un espace indépendant pour extraire, modifier,
+            supprimer et exporter leurs propres participants.
           </CardDescription>
         </CardHeader>
 

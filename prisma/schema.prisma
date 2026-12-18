@@ -28,6 +28,8 @@ enum ResidenceArea {
 
 model Participant {
   id            String         @id @default(uuid(7)) @db.Uuid
+  userId        String?        @map("user_id") @db.Uuid
+  user          User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
   fullName      String         @map("full_name") // Prénom/Nom
   phone         String? // N° téléphone
   gender        Gender? // Sexe (H/F)
@@ -40,6 +42,7 @@ model Participant {
   createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz
 
+  @@index([userId])
   @@index([fullName])
   @@index([phone])
   @@index([email])
@@ -61,6 +64,8 @@ model User {
   role      Role     @default(AUTHOR)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  participants Participant[]
 
   @@index([role])
   @@map("users")
