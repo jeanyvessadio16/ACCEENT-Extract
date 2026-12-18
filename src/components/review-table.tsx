@@ -39,6 +39,7 @@ import {
 } from "@/components/participant-form-controls";
 import {
   isValidEmailOrEmpty,
+  normalizePhone,
   participantInputSchema,
   type ExtractedParticipant,
   type ParticipantInput,
@@ -305,10 +306,10 @@ export function ReviewTable({
                           value={row.phone ?? ""}
                           onChange={(e) =>
                             updateRow(row.localId, {
-                              phone: e.target.value || null,
+                              phone: normalizePhone(e.target.value),
                             })
                           }
-                          placeholder="77-000-00-00"
+                          placeholder="770000000"
                         />
                       </TableCell>
                       <TableCell>

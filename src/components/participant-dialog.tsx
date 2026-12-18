@@ -185,9 +185,12 @@ function ParticipantForm({
             id="p-phone"
             value={form.phone}
             onChange={(e) =>
-              setForm((prev) => ({ ...prev, phone: e.target.value }))
+              setForm((prev) => ({
+                ...prev,
+                phone: e.target.value.replace(/[\s\-–—.]+/g, ""),
+              }))
             }
-            placeholder="Ex. 76-790-65-64"
+            placeholder="Ex. 767906564"
           />
         </div>
 

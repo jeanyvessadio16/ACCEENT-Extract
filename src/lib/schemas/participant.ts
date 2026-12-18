@@ -26,6 +26,16 @@ export function normalizeOptionalString(value: unknown): string | null {
 }
 
 /**
+ * Normalizes a phone number by stripping dashes, spaces, and dots (e.g. `76-790-65-64` -> `767906564`).
+ */
+export function normalizePhone(value: unknown): string | null {
+  const normalized = normalizeOptionalString(value);
+  if (normalized === null) return null;
+  const cleaned = normalized.replace(/[\s\-–—.]+/g, "");
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+/**
  * Normalizes handwritten gender values (`H`, `M`, `Homme`, `F`, `Femme`) into `Gender`.
  */
 export function normalizeGender(value: unknown): Gender | null {
@@ -115,7 +125,7 @@ export const extractedParticipantSchema = z.object({
     (v) => (typeof v === "string" ? v.trim() : ""),
     z.string()
   ),
-  phone: z.preprocess(normalizeOptionalString, z.string().nullable()),
+  phone: z.preprocess(normalizePhone, z.string().nullable()),
   gender: z.preprocess(normalizeGender, genderSchema.nullable()),
   age: z.preprocess(normalizeAge, z.number().int().min(1).max(120).nullable()),
   hasDisability: z.preprocess(normalizeBoolean, z.boolean().nullable()),
@@ -141,7 +151,7 @@ export const participantInputSchema = z.object({
     .min(1, "Le prénom et nom sont requis")
     .max(200, "Le prénom et nom ne peuvent pas dépasser 200 caractères"),
   phone: z.preprocess(
-    normalizeOptionalString,
+    normalizePhone,
     z.string().max(40, "Le numéro de téléphone est trop long").nullable()
   ),
   gender: z.preprocess(normalizeGender, genderSchema.nullable()),

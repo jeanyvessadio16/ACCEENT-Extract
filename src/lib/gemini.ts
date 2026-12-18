@@ -10,7 +10,7 @@ Analyse ce document et extrais UNIQUEMENT les lignes des participants du tableau
 
 Pour chaque participant présent dans le tableau, retourne les champs suivants :
 - fullName : Prénom et Nom exacts (tel qu'écrits, en corrigeant seulement la casse si nécessaire).
-- phone : Numéro de téléphone tel qu'écrit (garde les chiffres/tirets lisibles, ou null si absent).
+- phone : Numéro de téléphone sans tirets, ni espaces, ni points (uniquement les chiffres et un éventuel + initial, ex. 767906564, ou null si absent).
 - gender : "MALE" si Sexe est H, M ou Homme ; "FEMALE" si F ou Femme ; null si absent/illisible.
 - age : Nombre entier (entre 1 et 120), ou null si absent/illisible.
 - hasDisability : true si Situation de handicap = Oui, false si Non, null si vide/illisible.
