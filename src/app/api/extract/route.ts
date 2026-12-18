@@ -10,7 +10,7 @@ const ALLOWED_MIME_TYPES = new Set([
   "application/pdf",
 ]);
 
-const MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024; // 15 Mo
+const MAX_FILE_SIZE_BYTES = 4 * 1024 * 1024; // 4 Mo (limite serverless Vercel)
 
 export async function POST(request: Request) {
   const auth = await requireAuth();
@@ -51,7 +51,7 @@ export async function POST(request: Request) {
       return Response.json(
         {
           error:
-            "La taille du fichier doit être comprise entre 1 octet et 15 Mo.",
+            "La taille du fichier doit être comprise entre 1 octet et 4 Mo.",
         },
         { status: 400 }
       );

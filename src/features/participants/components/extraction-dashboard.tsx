@@ -42,6 +42,12 @@ import {
   readApiJson,
   toUserErrorMessage,
 } from "@/lib/http";
+import {
+  MAX_RAW_IMAGE_BYTES,
+  MAX_UPLOAD_BYTES,
+  formatFileSize,
+  optimizeImageForOcr,
+} from "@/lib/image";
 
 type ActiveTab = "extract" | "list" | "trash" | "assistant";
 
@@ -108,8 +114,12 @@ export function ExtractionDashboard({
   const [selectedFile, setSelectedFile] = React.useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = React.useState<string | null>(null);
   const [isDragging, setIsDragging] = React.useState(false);
-  const [isExtracting, setIsExtracting] = React.useState(false);
+  const [extractPhase, setExtractPhase] = React.useState<
+    "idle" | "optimizing" | "extracting"
+  >("idle");
+  const [extractSeconds, setExtractSeconds] = React.useState(0);
   const [reviewRows, setReviewRows] = React.useState<ReviewRow[] | null>(null);
+  const isExtracting = extractPhase !== "idle";
 
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editingParticipant, setEditingParticipant] =
@@ -125,6 +135,14 @@ export function ExtractionDashboard({
       }
     };
   }, [previewUrl]);
+
+  React.useEffect(() => {
+    if (!isExtracting) return;
+    const timer = setInterval(() => {
+      setExtractSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isExtracting]);
 
   const isTrashTab = activeTab === "trash";
   const exportQueryString = React.useMemo(
@@ -181,6 +199,20 @@ export function ExtractionDashboard({
       });
       return;
     }
+    if (file.type === "application/pdf" && file.size > MAX_UPLOAD_BYTES) {
+      setBanner({
+        type: "error",
+        text: "Ce PDF dépasse la limite de 4 Mo. Compressez-le ou importez une image de la fiche.",
+      });
+      return;
+    }
+    if (file.type.startsWith("image/") && file.size > MAX_RAW_IMAGE_BYTES) {
+      setBanner({
+        type: "error",
+        text: "Cette image dépasse 20 Mo. Veuillez choisir un fichier plus léger.",
+      });
+      return;
+    }
     setBanner(null);
     setSelectedFile(file);
     setPreviewUrl(
@@ -191,12 +223,27 @@ export function ExtractionDashboard({
 
   async function handleExtract() {
     if (!selectedFile) return;
-    setIsExtracting(true);
+    const startedAt = performance.now();
+    setExtractSeconds(0);
     setBanner(null);
 
     try {
+      let uploadFile = selectedFile;
+      if (selectedFile.type.startsWith("image/")) {
+        setExtractPhase("optimizing");
+        const optimized = await optimizeImageForOcr(selectedFile);
+        uploadFile = optimized.file;
+      }
+
+      if (uploadFile.size > MAX_UPLOAD_BYTES) {
+        throw new Error(
+          "Le fichier reste supérieur à 4 Mo après optimisation. Essayez une image moins lourde."
+        );
+      }
+
+      setExtractPhase("extracting");
       const formData = new FormData();
-      formData.append("file", selectedFile);
+      formData.append("file", uploadFile);
 
       const response = await fetchWithTimeout(
         "/api/extract",
@@ -221,6 +268,10 @@ export function ExtractionDashboard({
         return;
       }
 
+      const elapsedSec = ((performance.now() - startedAt) / 1000)
+        .toFixed(1)
+        .replace(".", ",");
+
       setReviewRows(
         extracted.map((item) => ({
           ...item,
@@ -229,7 +280,7 @@ export function ExtractionDashboard({
       );
       setBanner({
         type: "success",
-        text: `${extracted.length} participant(s) extrait(s). Vérifiez les données puis enregistrez.`,
+        text: `${extracted.length} participant(s) extrait(s) en ${elapsedSec} s. Vérifiez les données puis enregistrez.`,
       });
     } catch (err) {
       setBanner({
@@ -237,7 +288,8 @@ export function ExtractionDashboard({
         text: toUserErrorMessage(err, "Impossible d'analyser la fiche."),
       });
     } finally {
-      setIsExtracting(false);
+      setExtractPhase("idle");
+      setExtractSeconds(0);
     }
   }
 
@@ -388,9 +440,9 @@ export function ExtractionDashboard({
               <CardHeader>
                 <CardTitle>Importer une fiche de présence</CardTitle>
                 <CardDescription>
-                  Déposez une photo ou un scan (JPEG, PNG, WebP ou PDF, max
-                  15 Mo) pour extraire automatiquement la liste des
-                  participants.
+                  Déposez une photo ou un scan (JPEG, PNG, WebP optimisés
+                  automatiquement, ou PDF max 4 Mo) pour extraire rapidement la
+                  liste des participants.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -436,45 +488,55 @@ export function ExtractionDashboard({
                     fichier
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    JPEG, PNG, WebP ou PDF • Jusqu&apos;à 15 Mo
+                    JPEG, PNG, WebP (optimisés automatiquement) ou PDF (max 4 Mo)
                   </p>
                 </div>
 
                 {selectedFile && (
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/30 px-4 py-3">
-                    <div className="flex items-center gap-2.5 text-sm">
-                      <FileText className="size-4 text-primary" />
-                      <span className="font-medium">{selectedFile.name}</span>
-                      <Badge variant="outline">
-                        {(selectedFile.size / (1024 * 1024)).toFixed(2)} Mo
-                      </Badge>
+                  <div className="space-y-2 rounded-xl border bg-muted/30 px-4 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 text-sm">
+                        <FileText className="size-4 text-primary" />
+                        <span className="font-medium">{selectedFile.name}</span>
+                        <Badge variant="outline">
+                          {formatFileSize(selectedFile.size)}
+                        </Badge>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={resetExtraction}
+                          disabled={isExtracting}
+                        >
+                          Retirer
+                        </Button>
+                        <Button
+                          type="button"
+                          onClick={handleExtract}
+                          disabled={isExtracting}
+                        >
+                          {isExtracting ? (
+                            <Loader2 className="size-4 animate-spin" />
+                          ) : (
+                            <Sparkles className="size-4" />
+                          )}
+                          {extractPhase === "optimizing"
+                            ? "Optimisation…"
+                            : extractPhase === "extracting"
+                              ? `Analyse OCR… (${extractSeconds} s)`
+                              : "Extraire les données"}
+                        </Button>
+                      </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={resetExtraction}
-                        disabled={isExtracting}
-                      >
-                        Retirer
-                      </Button>
-                      <Button
-                        type="button"
-                        onClick={handleExtract}
-                        disabled={isExtracting}
-                      >
-                        {isExtracting ? (
-                          <Loader2 className="size-4 animate-spin" />
-                        ) : (
-                          <Sparkles className="size-4" />
-                        )}
-                        {isExtracting
-                          ? "Extraction en cours..."
-                          : "Extraire les données"}
-                      </Button>
-                    </div>
+                    {isExtracting && (
+                      <div className="h-1 w-full overflow-hidden rounded-full bg-muted">
+                        <div className="h-full w-full animate-pulse rounded-full bg-primary/70" />
+                      </div>
+                    )}
                   </div>
                 )}
               </CardContent>

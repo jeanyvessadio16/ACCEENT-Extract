@@ -1,4 +1,4 @@
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { z } from "zod";
 import {
   extractedParticipantSchema,
@@ -87,12 +87,25 @@ function getGeminiClient(): GoogleGenAI {
   return new GoogleGenAI({ apiKey });
 }
 
+const DEFAULT_GEMINI_MODEL = "gemini-4-helium";
+
+function getGeminiModel(): string {
+  return process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+}
+
+function getFastThinkingConfig(model: string) {
+  return model.toLowerCase().includes("helium")
+    ? { thinkingLevel: ThinkingLevel.MINIMAL }
+    : undefined;
+}
+
 export async function extractParticipantsFromFile(
   buffer: Buffer,
   mimeType: string
 ): Promise<ExtractedParticipant[]> {
   const ai = getGeminiClient();
-  const model = process.env.GEMINI_MODEL ?? "gemini-4-hydrogen";
+  const model = getGeminiModel();
+  const thinkingConfig = getFastThinkingConfig(model);
 
   const response = await ai.models.generateContent({
     model,
@@ -112,8 +125,10 @@ export async function extractParticipantsFromFile(
     ],
     config: {
       temperature: 0.1,
+      maxOutputTokens: 4096,
       responseMimeType: "application/json",
       responseJsonSchema: EXTRACTION_JSON_SCHEMA,
+      ...(thinkingConfig ? { thinkingConfig } : {}),
     },
   });
 
@@ -195,7 +210,8 @@ export async function askGeminiAssistant(
   contextText: string
 ): Promise<string> {
   const ai = getGeminiClient();
-  const model = process.env.GEMINI_MODEL ?? "gemini-4-hydrogen";
+  const model = getGeminiModel();
+  const thinkingConfig = getFastThinkingConfig(model);
 
   const response = await ai.models.generateContent({
     model,
@@ -207,6 +223,7 @@ export async function askGeminiAssistant(
       systemInstruction: `${ASSISTANT_SYSTEM_PROMPT}\n\n<DATA_CONTEXT>\n${contextText}\n</DATA_CONTEXT>`,
       temperature: 0.2,
       maxOutputTokens: 1500,
+      ...(thinkingConfig ? { thinkingConfig } : {}),
     },
   });
 
@@ -248,7 +265,8 @@ export async function askGeminiAssistantWithAudio(
   contextText: string
 ): Promise<{ transcript: string; answer: string }> {
   const ai = getGeminiClient();
-  const model = process.env.GEMINI_MODEL ?? "gemini-4-hydrogen";
+  const model = getGeminiModel();
+  const thinkingConfig = getFastThinkingConfig(model);
 
   const response = await ai.models.generateContent({
     model,
@@ -278,6 +296,7 @@ export async function askGeminiAssistantWithAudio(
       maxOutputTokens: 1800,
       responseMimeType: "application/json",
       responseJsonSchema: ASSISTANT_VOICE_JSON_SCHEMA,
+      ...(thinkingConfig ? { thinkingConfig } : {}),
     },
   });
 
