@@ -9,6 +9,8 @@ export const assistantMessageSchema = z.object({
     .max(4000, "Le message est trop long (4000 caractères max)."),
 });
 
+export const assistantHistorySchema = z.array(assistantMessageSchema).max(19);
+
 export const assistantRequestSchema = z.object({
   messages: z.array(assistantMessageSchema).min(1).max(20),
   scope: z.enum(["all", "mine"]).optional(),

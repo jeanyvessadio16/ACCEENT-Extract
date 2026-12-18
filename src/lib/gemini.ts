@@ -1,4 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
+import { z } from "zod";
 import {
   extractedParticipantSchema,
   type ExtractedParticipant,
@@ -195,4 +196,87 @@ export async function askGeminiAssistant(
   }
 
   return answer;
+}
+
+const assistantVoiceResponseSchema = z.object({
+  transcript: z.string(),
+  answer: z.string().trim().min(1),
+});
+
+const ASSISTANT_VOICE_JSON_SCHEMA = {
+  type: "object",
+  properties: {
+    transcript: {
+      type: "string",
+      description:
+        "Transcription fidèle en français de la question audio de l'utilisateur (chaîne vide si l'audio est inaudible ou muet).",
+    },
+    answer: {
+      type: "string",
+      description:
+        "Réponse en français basée strictement sur les règles et le DATA_CONTEXT.",
+    },
+  },
+  required: ["transcript", "answer"],
+  additionalProperties: false,
+};
+
+export async function askGeminiAssistantWithAudio(
+  history: GeminiChatMessage[],
+  audioBuffer: Buffer,
+  mimeType: string,
+  contextText: string
+): Promise<{ transcript: string; answer: string }> {
+  const ai = getGeminiClient();
+  const model = process.env.GEMINI_MODEL ?? "gemini-4-hydrogen";
+
+  const response = await ai.models.generateContent({
+    model,
+    contents: [
+      ...history.map((message) => ({
+        role: message.role === "assistant" ? ("model" as const) : ("user" as const),
+        parts: [{ text: message.content }],
+      })),
+      {
+        role: "user",
+        parts: [
+          {
+            inlineData: {
+              data: audioBuffer.toString("base64"),
+              mimeType,
+            },
+          },
+          {
+            text: 'Transcris fidèlement la question audio ci-dessus (en conservant les noms propres exacts). Retourne uniquement un objet JSON avec deux champs : "transcript" (transcription exacte de la question de l\'utilisateur ; chaîne vide si l\'audio est inaudible ou muet) et "answer" (ta réponse en français en respectant strictement les règles et le <DATA_CONTEXT>). Si l\'audio est inaudible ou vide, mets "transcript" à "" et demande poliment dans "answer" de répéter la question.',
+          },
+        ],
+      },
+    ],
+    config: {
+      systemInstruction: `${ASSISTANT_SYSTEM_PROMPT}\n\n<DATA_CONTEXT>\n${contextText}\n</DATA_CONTEXT>`,
+      temperature: 0.2,
+      maxOutputTokens: 1800,
+      responseMimeType: "application/json",
+      responseJsonSchema: ASSISTANT_VOICE_JSON_SCHEMA,
+    },
+  });
+
+  const rawText = response.text?.trim();
+  if (!rawText) {
+    throw new Error("Réponse vide reçue depuis Gemini lors de l'analyse vocale.");
+  }
+
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(rawText);
+  } catch {
+    throw new Error("Impossible d'analyser la réponse JSON retournée par Gemini.");
+  }
+
+  const parsed = assistantVoiceResponseSchema.safeParse(parsedJson);
+  if (!parsed.success) {
+    throw new Error("Format de réponse vocale Gemini invalide.");
+  }
+
+  return parsed.data;
 }
