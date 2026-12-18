@@ -234,8 +234,7 @@ export function ParticipantsTable({
     setIsDeletingAll(true);
     setDeleteAllError(null);
     try {
-      const scopeQuery = isMineScope ? "?scope=mine" : "";
-      const response = await fetch(`/api/participants${scopeQuery}`, {
+      const response = await fetch("/api/participants?scope=mine", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ confirm: "SUPPRIMER" }),
@@ -300,7 +299,7 @@ export function ParticipantsTable({
               </Button>
             ) : (
               <>
-                {isAdmin && canDelete && (
+                {isAdmin && canDelete && isMineScope && (
                   <Button
                     type="button"
                     variant="destructive"
@@ -750,32 +749,16 @@ export function ParticipantsTable({
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-destructive">
               <AlertTriangle className="size-5 shrink-0" />
-              {isMineScope
-                ? "Supprimer tous vos participants ?"
-                : "Supprimer tous les participants ?"}
+              Supprimer tous vos participants ?
             </DialogTitle>
             <DialogDescription>
-              {isMineScope ? (
-                <>
-                  Vous allez déplacer vos{" "}
-                  <span className="font-medium text-foreground">
-                    {bulkActiveCount} participant(s)
-                  </span>{" "}
-                  actif(s) dans la corbeille. Vous pourrez les restaurer
-                  ultérieurement depuis la corbeille.
-                </>
-              ) : (
-                <>
-                  Vous allez déplacer tous les{" "}
-                  <span className="font-medium text-foreground">
-                    {bulkActiveCount} participant(s)
-                  </span>{" "}
-                  actif(s) (y compris ceux ajoutés par les autres utilisateurs)
-                  dans la corbeille. Vous pourrez les restaurer ultérieurement.
-                  Pour ne supprimer que les vôtres, sélectionnez d&apos;abord «
-                  Mes participants ».
-                </>
-              )}
+              Vous allez déplacer vos{" "}
+              <span className="font-medium text-foreground">
+                {bulkActiveCount} participant(s)
+              </span>{" "}
+              actif(s) dans la corbeille. Vous pourrez les restaurer
+              ultérieurement depuis la corbeille. Les participants des autres
+              utilisateurs ne seront pas affectés.
             </DialogDescription>
           </DialogHeader>
 

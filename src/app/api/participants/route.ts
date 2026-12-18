@@ -157,14 +157,8 @@ export async function DELETE(request: Request) {
         );
       }
 
-      const where = applyOwnershipFilter(
-        { deletedAt: null },
-        auth.user,
-        scopeParam
-      );
-
       const { count } = await prisma.participant.updateMany({
-        where,
+        where: { deletedAt: null, userId: auth.user.id },
         data: { deletedAt: new Date() },
       });
 
