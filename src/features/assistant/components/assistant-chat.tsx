@@ -535,10 +535,10 @@ export function AssistantChat({
   return (
     <section
       aria-label="Espace de discussion Assistant IA"
-      className="relative flex h-[calc(100dvh-8.75rem)] min-h-[540px] flex-col overflow-hidden rounded-2xl border bg-background shadow-sm"
+      className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border bg-background shadow-sm"
     >
       {/* Slim contextual toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/20 px-4 py-2.5 sm:px-6">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-muted/20 px-4 py-2 sm:px-6">
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <span className="size-2 rounded-full bg-emerald-500" />
@@ -607,27 +607,27 @@ export function AssistantChat({
       <div
         ref={scrollContainerRef}
         onScroll={handleThreadScroll}
-        className="relative flex-1 overflow-y-auto px-4 py-6 sm:px-6"
+        className="relative min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5"
       >
         {messages.length === 0 ? (
-          <div className="relative mx-auto flex min-h-full max-w-2xl flex-col items-center justify-center py-4">
+          <div className="relative mx-auto flex min-h-full max-w-2xl flex-col items-center justify-center py-1">
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-0 h-56 bg-[radial-gradient(ellipse_at_top,var(--color-primary)_0%,transparent_70%)] opacity-[0.045]"
+              className="pointer-events-none absolute inset-x-0 top-0 h-40 bg-[radial-gradient(ellipse_at_top,var(--color-primary)_0%,transparent_70%)] opacity-[0.045]"
             />
 
-            <div className="relative flex size-12 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-md ring-4 ring-primary/10">
-              <Sparkles className="size-6" />
+            <div className="relative flex size-10 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-md ring-4 ring-primary/10 sm:size-11">
+              <Sparkles className="size-5" />
             </div>
 
-            <div className="relative mt-5 space-y-2 text-center">
-              <h2 className="font-heading text-2xl font-semibold tracking-tight sm:text-3xl">
+            <div className="relative mt-3 space-y-1 text-center">
+              <h2 className="font-heading text-xl font-semibold tracking-tight sm:text-2xl">
                 {trimmedFirstName
                   ? `Bonjour, ${trimmedFirstName}`
                   : "Que souhaitez-vous analyser ?"}
               </h2>
               {trimmedFirstName && (
-                <p className="font-heading text-lg font-medium text-muted-foreground">
+                <p className="font-heading text-sm font-medium text-muted-foreground sm:text-base">
                   Que souhaitez-vous analyser ?
                 </p>
               )}
@@ -638,7 +638,7 @@ export function AssistantChat({
               </p>
             </div>
 
-            <div className="relative mt-7 grid w-full gap-3 sm:grid-cols-2">
+            <div className="relative mt-4 grid w-full gap-2.5 sm:mt-5 sm:grid-cols-2">
               {SUGGESTION_CARDS.map((card) => {
                 const Icon = card.icon;
                 return (
@@ -647,15 +647,15 @@ export function AssistantChat({
                     type="button"
                     disabled={isSending || isRecording}
                     onClick={() => void sendMessage(card.prompt)}
-                    className="group flex items-start gap-3 rounded-xl border bg-card p-3.5 text-left transition-all hover:-translate-y-0.5 hover:border-foreground/25 hover:shadow-sm disabled:pointer-events-none disabled:opacity-50"
+                    className="group flex items-start gap-3 rounded-xl border bg-card p-3 text-left transition-all hover:-translate-y-0.5 hover:border-foreground/25 hover:shadow-sm disabled:pointer-events-none disabled:opacity-50"
                   >
                     <div
                       className={cn(
-                        "flex size-9 shrink-0 items-center justify-center rounded-lg",
+                        "flex size-8 shrink-0 items-center justify-center rounded-lg",
                         card.accentClass
                       )}
                     >
-                      <Icon className="size-4.5" />
+                      <Icon className="size-4" />
                     </div>
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="flex items-center justify-between gap-1">
@@ -664,7 +664,7 @@ export function AssistantChat({
                         </span>
                         <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
                       </div>
-                      <p className="line-clamp-2 text-xs text-muted-foreground">
+                      <p className="line-clamp-2 text-[11px] text-muted-foreground sm:text-xs">
                         {card.prompt}
                       </p>
                     </div>
@@ -673,7 +673,7 @@ export function AssistantChat({
               })}
             </div>
 
-            <div className="relative mt-6 inline-flex items-center gap-1.5 rounded-full border bg-muted/40 px-3 py-1 text-[11px] text-muted-foreground">
+            <div className="relative mt-3.5 inline-flex items-center gap-1.5 rounded-full border bg-muted/40 px-3 py-1 text-[11px] text-muted-foreground">
               <Mic className="size-3 text-primary" />
               <span>
                 Astuce : cliquez sur le micro pour poser votre question à la
@@ -806,7 +806,7 @@ export function AssistantChat({
 
       {/* Floating scroll-to-bottom button */}
       {showScrollDown && messages.length > 0 && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-28 z-10 flex justify-center">
+        <div className="pointer-events-none absolute inset-x-0 bottom-24 z-10 flex justify-center">
           <Button
             type="button"
             variant="outline"
@@ -821,7 +821,7 @@ export function AssistantChat({
       )}
 
       {/* Unified pill composer dock */}
-      <div className="border-t bg-background/90 px-4 py-3 backdrop-blur-md sm:px-6">
+      <div className="shrink-0 border-t bg-background/90 px-4 py-2.5 backdrop-blur-md sm:px-6">
         <form
           onSubmit={handleSubmit}
           className="mx-auto w-full max-w-3xl space-y-2"
@@ -907,7 +907,7 @@ export function AssistantChat({
                   const target = e.target;
                   setInput(target.value);
                   target.style.height = "auto";
-                  target.style.height = `${Math.min(target.scrollHeight, 160)}px`;
+                  target.style.height = `${Math.min(target.scrollHeight, 128)}px`;
                   if (error) setError(null);
                 }}
                 onKeyDown={handleKeyDown}
@@ -915,10 +915,10 @@ export function AssistantChat({
                 rows={1}
                 maxLength={4000}
                 disabled={isSending}
-                className="max-h-40 min-h-[44px] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-sm text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                className="max-h-32 min-h-[40px] w-full resize-none bg-transparent px-4 pt-2.5 pb-0.5 text-sm text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
               />
 
-              <div className="flex items-center justify-between gap-2 px-2.5 pt-1 pb-2">
+              <div className="flex items-center justify-between gap-2 px-2.5 pt-0.5 pb-1.5">
                 <div className="flex items-center gap-2 px-1.5 text-[11px] text-muted-foreground">
                   <span className="hidden sm:inline">
                     Entrée pour envoyer · Maj+Entrée retour à la ligne

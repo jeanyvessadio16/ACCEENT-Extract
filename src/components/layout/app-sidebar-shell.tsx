@@ -43,6 +43,7 @@ interface AppSidebarShellProps {
   title: string;
   subtitle?: string;
   headerActions?: React.ReactNode;
+  fullHeight?: boolean;
   children: React.ReactNode;
 }
 
@@ -72,6 +73,7 @@ export function AppSidebarShell({
   title,
   subtitle,
   headerActions,
+  fullHeight = false,
   children,
 }: AppSidebarShellProps) {
   const router = useRouter();
@@ -291,7 +293,12 @@ export function AppSidebarShell({
   }
 
   return (
-    <div className="flex min-h-screen bg-muted/20">
+    <div
+      className={cn(
+        "flex bg-muted/20",
+        fullHeight ? "h-dvh overflow-hidden" : "min-h-screen"
+      )}
+    >
       {/* Desktop fixed left sidebar */}
       <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-sidebar-border lg:bg-sidebar lg:text-sidebar-foreground">
         {renderSidebarContent(false)}
@@ -312,9 +319,19 @@ export function AppSidebarShell({
       )}
 
       {/* Main content area */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 border-b bg-background/95 backdrop-blur">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6 lg:px-8">
+      <div
+        className={cn(
+          "flex min-w-0 flex-1 flex-col",
+          fullHeight && "min-h-0 overflow-hidden"
+        )}
+      >
+        <header className="sticky top-0 z-20 shrink-0 border-b bg-background/95 backdrop-blur">
+          <div
+            className={cn(
+              "mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 sm:px-6 lg:px-8",
+              fullHeight ? "py-2.5" : "py-3.5"
+            )}
+          >
             <div className="flex items-center gap-3">
               <Button
                 type="button"
@@ -342,7 +359,14 @@ export function AppSidebarShell({
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+        <main
+          className={cn(
+            "mx-auto w-full max-w-7xl flex-1",
+            fullHeight
+              ? "flex min-h-0 flex-col gap-3 overflow-hidden px-3 py-3 sm:px-6 sm:py-4 lg:px-8"
+              : "space-y-6 px-4 py-6 sm:px-6 lg:px-8"
+          )}
+        >
           {children}
         </main>
       </div>

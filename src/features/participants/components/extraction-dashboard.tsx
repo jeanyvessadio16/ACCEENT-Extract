@@ -290,6 +290,7 @@ export function ExtractionDashboard({
       userRole={userRole}
       title={headerMeta[activeTab].title}
       subtitle={headerMeta[activeTab].subtitle}
+      fullHeight={activeTab === "assistant"}
       headerActions={
         activeTab === "assistant" ? undefined : (
           <>
@@ -360,8 +361,8 @@ export function ExtractionDashboard({
           role="status"
           className={
             banner.type === "success"
-              ? "flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200"
-              : "flex items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+              ? "flex shrink-0 items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200"
+              : "flex shrink-0 items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
           }
         >
           <div className="flex items-center gap-2">
