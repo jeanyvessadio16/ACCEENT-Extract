@@ -140,6 +140,7 @@ export function ParticipantsTable({
             <Button
               variant="outline"
               size="sm"
+              nativeButton={false}
               render={<a href={exportHref} download />}
             >
               <Download className="size-4" />

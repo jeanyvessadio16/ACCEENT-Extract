@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import {
   CheckCircle2,
   Download,
@@ -61,8 +62,14 @@ function buildQueryString(filters: ParticipantFilters): string {
   return qs ? `?${qs}` : "";
 }
 
-export function ExtractionDashboard() {
-  const [activeTab, setActiveTab] = React.useState<ActiveTab>("extract");
+interface ExtractionDashboardProps {
+  initialTab?: ActiveTab;
+}
+
+export function ExtractionDashboard({
+  initialTab = "extract",
+}: ExtractionDashboardProps) {
+  const [activeTab, setActiveTab] = React.useState<ActiveTab>(initialTab);
   const [participants, setParticipants] = React.useState<ParticipantDTO[]>([]);
   const [isLoadingList, setIsLoadingList] = React.useState(true);
   const [filters, setFilters] = React.useState<ParticipantFilters>({
@@ -220,7 +227,10 @@ export function ExtractionDashboard() {
     <div className="min-h-screen bg-muted/20">
       <header className="border-b bg-background/95 backdrop-blur">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
-          <div className="flex items-center gap-3">
+          <Link
+            href="/"
+            className="flex items-center gap-3 transition-opacity hover:opacity-85"
+          >
             <div className="flex size-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
               <ScanText className="size-5" />
             </div>
@@ -233,7 +243,7 @@ export function ExtractionDashboard() {
                 participants
               </p>
             </div>
-          </div>
+          </Link>
 
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -250,6 +260,7 @@ export function ExtractionDashboard() {
             </Button>
             <Button
               size="sm"
+              nativeButton={false}
               render={<a href={exportHref} download />}
             >
               <Download className="size-4" />
