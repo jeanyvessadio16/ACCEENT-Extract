@@ -1,0 +1,397 @@
+"use client";
+
+import * as React from "react";
+import {
+  Download,
+  Loader2,
+  Pencil,
+  RotateCcw,
+  Search,
+  Trash2,
+  Users,
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { NATIVE_SELECT_CLASS } from "@/components/participant-form-controls";
+import {
+  GENDER_LABELS,
+  RESIDENCE_LABELS,
+  type ParticipantDTO,
+} from "@/lib/schemas/participant";
+
+export interface ParticipantFilters {
+  q: string;
+  gender: string;
+  residenceArea: string;
+  consentGiven: string;
+}
+
+interface ParticipantsTableProps {
+  participants: ParticipantDTO[];
+  isLoading: boolean;
+  filters: ParticipantFilters;
+  onFiltersChange: React.Dispatch<React.SetStateAction<ParticipantFilters>>;
+  onEdit: (participant: ParticipantDTO) => void;
+  onDeleted: () => Promise<void> | void;
+  exportHref: string;
+}
+
+function YesNoBadge({ value }: { value: boolean | null }) {
+  if (value === true) {
+    return (
+      <Badge
+        variant="outline"
+        className="border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+      >
+        Oui
+      </Badge>
+    );
+  }
+  if (value === false) {
+    return <Badge variant="secondary">Non</Badge>;
+  }
+  return <span className="text-muted-foreground">—</span>;
+}
+
+export function ParticipantsTable({
+  participants,
+  isLoading,
+  filters,
+  onFiltersChange,
+  onEdit,
+  onDeleted,
+  exportHref,
+}: ParticipantsTableProps) {
+  const [deleteTarget, setDeleteTarget] = React.useState<ParticipantDTO | null>(
+    null
+  );
+  const [isDeleting, setIsDeleting] = React.useState(false);
+  const [deleteError, setDeleteError] = React.useState<string | null>(null);
+
+  const hasActiveFilters =
+    filters.q.trim().length > 0 ||
+    filters.gender.length > 0 ||
+    filters.residenceArea.length > 0 ||
+    filters.consentGiven.length > 0;
+
+  async function confirmDelete() {
+    if (!deleteTarget) return;
+    setIsDeleting(true);
+    setDeleteError(null);
+    try {
+      const response = await fetch(`/api/participants/${deleteTarget.id}`, {
+        method: "DELETE",
+      });
+      if (!response.ok) {
+        const data = (await response.json()) as { error?: string };
+        throw new Error(data.error ?? "Suppression impossible.");
+      }
+      setDeleteTarget(null);
+      await onDeleted();
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error ? err.message : "Erreur lors de la suppression."
+      );
+    } finally {
+      setIsDeleting(false);
+    }
+  }
+
+  return (
+    <>
+      <Card>
+        <CardHeader className="border-b">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <CardTitle>Participants enregistrés</CardTitle>
+              <Badge variant="secondary">{participants.length}</Badge>
+            </div>
+            <CardDescription>
+              Recherchez, filtrez, modifiez ou exportez les participants vers
+              Excel.
+            </CardDescription>
+          </div>
+          <CardAction>
+            <Button
+              variant="outline"
+              size="sm"
+              render={<a href={exportHref} download />}
+            >
+              <Download className="size-4" />
+              Exporter (.xlsx)
+            </Button>
+          </CardAction>
+        </CardHeader>
+
+        <CardContent className="space-y-4">
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-[1fr_160px_160px_170px_auto]">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                aria-label="Rechercher par nom, téléphone ou e-mail"
+                value={filters.q}
+                onChange={(e) =>
+                  onFiltersChange((prev) => ({ ...prev, q: e.target.value }))
+                }
+                placeholder="Rechercher nom, téléphone, e-mail..."
+                className="pl-8"
+              />
+            </div>
+
+            <select
+              aria-label="Filtrer par sexe"
+              value={filters.gender}
+              onChange={(e) =>
+                onFiltersChange((prev) => ({ ...prev, gender: e.target.value }))
+              }
+              className={NATIVE_SELECT_CLASS}
+            >
+              <option value="">Tous les sexes</option>
+              <option value="MALE">Homme</option>
+              <option value="FEMALE">Femme</option>
+            </select>
+
+            <select
+              aria-label="Filtrer par milieu de résidence"
+              value={filters.residenceArea}
+              onChange={(e) =>
+                onFiltersChange((prev) => ({
+                  ...prev,
+                  residenceArea: e.target.value,
+                }))
+              }
+              className={NATIVE_SELECT_CLASS}
+            >
+              <option value="">Tous les milieux</option>
+              <option value="URBAN">Urbain</option>
+              <option value="RURAL">Rural</option>
+            </select>
+
+            <select
+              aria-label="Filtrer par consentement"
+              value={filters.consentGiven}
+              onChange={(e) =>
+                onFiltersChange((prev) => ({
+                  ...prev,
+                  consentGiven: e.target.value,
+                }))
+              }
+              className={NATIVE_SELECT_CLASS}
+            >
+              <option value="">Tous consentements</option>
+              <option value="true">Consentement : Oui</option>
+              <option value="false">Consentement : Non</option>
+              <option value="null">Non renseigné</option>
+            </select>
+
+            {hasActiveFilters && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  onFiltersChange({
+                    q: "",
+                    gender: "",
+                    residenceArea: "",
+                    consentGiven: "",
+                  })
+                }
+              >
+                <RotateCcw className="size-4" />
+                Réinitialiser
+              </Button>
+            )}
+          </div>
+
+          {isLoading ? (
+            <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" />
+              Chargement des participants...
+            </div>
+          ) : participants.length === 0 ? (
+            <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed py-12 text-center">
+              <Users className="size-8 text-muted-foreground/60" />
+              <p className="text-sm font-medium">
+                {hasActiveFilters
+                  ? "Aucun participant ne correspond à vos filtres."
+                  : "Aucun participant enregistré pour le moment."}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {hasActiveFilters
+                  ? "Essayez d'élargir ou de réinitialiser les critères de recherche."
+                  : "Importez une fiche de présence ci-dessus pour démarrer l'extraction."}
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-lg border">
+              <Table>
+                <TableHeader>
+                  <TableRow className="bg-muted/40">
+                    <TableHead className="w-10 text-center">N°</TableHead>
+                    <TableHead>Prénom / Nom</TableHead>
+                    <TableHead>Téléphone</TableHead>
+                    <TableHead>Sexe</TableHead>
+                    <TableHead>Âge</TableHead>
+                    <TableHead>Handicap</TableHead>
+                    <TableHead>E-mail</TableHead>
+                    <TableHead>Milieu</TableHead>
+                    <TableHead>Consentement</TableHead>
+                    <TableHead>Émargement</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {participants.map((p, index) => (
+                    <TableRow key={p.id}>
+                      <TableCell className="text-center text-xs text-muted-foreground">
+                        {index + 1}
+                      </TableCell>
+                      <TableCell className="font-medium">{p.fullName}</TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {p.phone ?? "—"}
+                      </TableCell>
+                      <TableCell>
+                        {p.gender ? (
+                          <Badge variant="outline">
+                            {GENDER_LABELS[p.gender]}
+                          </Badge>
+                        ) : (
+                          "—"
+                        )}
+                      </TableCell>
+                      <TableCell>{p.age ?? "—"}</TableCell>
+                      <TableCell>
+                        <YesNoBadge value={p.hasDisability} />
+                      </TableCell>
+                      <TableCell className="text-xs">
+                        {p.email ?? "—"}
+                      </TableCell>
+                      <TableCell>
+                        {p.residenceArea
+                          ? RESIDENCE_LABELS[p.residenceArea]
+                          : "—"}
+                      </TableCell>
+                      <TableCell>
+                        <YesNoBadge value={p.consentGiven} />
+                      </TableCell>
+                      <TableCell>
+                        {p.hasSigned ? (
+                          <Badge
+                            variant="outline"
+                            className="border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300"
+                          >
+                            Signé
+                          </Badge>
+                        ) : (
+                          <Badge variant="secondary">Non signé</Badge>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={() => onEdit(p)}
+                            aria-label={`Modifier ${p.fullName}`}
+                          >
+                            <Pencil className="size-4" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={() => {
+                              setDeleteError(null);
+                              setDeleteTarget(p);
+                            }}
+                            aria-label={`Supprimer ${p.fullName}`}
+                            className="text-muted-foreground hover:text-destructive"
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !isDeleting) setDeleteTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Supprimer le participant ?</DialogTitle>
+            <DialogDescription>
+              Cette action supprimera définitivement{" "}
+              <span className="font-medium text-foreground">
+                {deleteTarget?.fullName}
+              </span>{" "}
+              de la base de données.
+            </DialogDescription>
+          </DialogHeader>
+
+          {deleteError && (
+            <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              {deleteError}
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDeleteTarget(null)}
+              disabled={isDeleting}
+            >
+              Annuler
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={confirmDelete}
+              disabled={isDeleting}
+            >
+              {isDeleting && <Loader2 className="size-4 animate-spin" />}
+              Supprimer
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}

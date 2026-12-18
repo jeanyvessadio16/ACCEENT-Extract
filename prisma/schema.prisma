@@ -1,0 +1,47 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Gender {
+  MALE   @map("male") // H / M
+  FEMALE @map("female") // F
+
+  @@map("gender")
+}
+
+enum ResidenceArea {
+  URBAN @map("urban") // Urbain
+  RURAL @map("rural") // Rural
+
+  @@map("residence_area")
+}
+
+model Participant {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  fullName      String         @map("full_name") // Prénom/Nom
+  phone         String? // N° téléphone
+  gender        Gender? // Sexe (H/F)
+  age           Int?           @db.SmallInt // Âge
+  hasDisability Boolean?       @map("has_disability") // Situation de handicap (Oui/Non)
+  email         String? // E-mail
+  residenceArea ResidenceArea? @map("residence_area") // Milieu de résidence (Urbain/Rural)
+  consentGiven  Boolean?       @map("consent_given") // Consentement (Oui/Non)
+  hasSigned     Boolean        @default(false) @map("has_signed") // Émargement (signature)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([fullName])
+  @@index([phone])
+  @@index([email])
+  @@map("participants")
+}

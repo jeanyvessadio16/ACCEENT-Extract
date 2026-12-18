@@ -1,0 +1,104 @@
+import { connection } from "next/server";
+import writeXlsxFile, { type Row } from "write-excel-file/node";
+import { buildParticipantWhere } from "@/lib/participant-filters";
+import { prisma } from "@/lib/prisma";
+import {
+  GENDER_LABELS,
+  RESIDENCE_LABELS,
+} from "@/lib/schemas/participant";
+
+function formatBooleanLabel(value: boolean | null): string {
+  if (value === true) return "Oui";
+  if (value === false) return "Non";
+  return "";
+}
+
+export async function GET(request: Request) {
+  await connection();
+  try {
+    const { searchParams } = new URL(request.url);
+    const where = buildParticipantWhere(searchParams);
+
+    const participants = await prisma.participant.findMany({
+      where,
+      orderBy: { createdAt: "asc" },
+    });
+
+    const headerStyle = {
+      fontWeight: "bold" as const,
+      backgroundColor: "#E2E8F0",
+      color: "#0F172A",
+    };
+
+    const headerRow: Row = [
+      { value: "N°", ...headerStyle },
+      { value: "Prénom/Nom", ...headerStyle },
+      { value: "N° téléphone", ...headerStyle },
+      { value: "Sexe", ...headerStyle },
+      { value: "Âge", ...headerStyle },
+      { value: "Situation de handicap", ...headerStyle },
+      { value: "E-mail", ...headerStyle },
+      { value: "Milieu de résidence", ...headerStyle },
+      { value: "Consentement", ...headerStyle },
+      { value: "Émargement", ...headerStyle },
+      { value: "Date d'ajout", ...headerStyle },
+    ];
+
+    const dataRows: Row[] = participants.map((p, index) => [
+      { type: Number, value: index + 1 },
+      { type: String, value: p.fullName },
+      { type: String, value: p.phone ?? "" },
+      { type: String, value: p.gender ? GENDER_LABELS[p.gender] : "" },
+      p.age !== null ? { type: Number, value: p.age } : { type: String, value: "" },
+      { type: String, value: formatBooleanLabel(p.hasDisability) },
+      { type: String, value: p.email ?? "" },
+      {
+        type: String,
+        value: p.residenceArea ? RESIDENCE_LABELS[p.residenceArea] : "",
+      },
+      { type: String, value: formatBooleanLabel(p.consentGiven) },
+      { type: String, value: p.hasSigned ? "Signé" : "Non signé" },
+      {
+        type: Date,
+        value: p.createdAt,
+        format: "dd/mm/yyyy",
+      },
+    ]);
+
+    const buffer = await writeXlsxFile([headerRow, ...dataRows], {
+      sheet: "Participants",
+      stickyRowsCount: 1,
+      columns: [
+        { width: 6 },
+        { width: 28 },
+        { width: 18 },
+        { width: 10 },
+        { width: 8 },
+        { width: 22 },
+        { width: 30 },
+        { width: 20 },
+        { width: 15 },
+        { width: 14 },
+        { width: 14 },
+      ],
+    }).toBuffer();
+
+    const dateStamp = new Date().toISOString().slice(0, 10);
+
+    return new Response(new Uint8Array(buffer), {
+      status: 200,
+      headers: {
+        "Content-Type":
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename="participants-acceent-${dateStamp}.xlsx"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  } catch (error) {
+    console.error("[GET /api/participants/export]", error);
+    return Response.json(
+      { error: "Impossible de générer l'export Excel." },
+      { status: 500 }
+    );
+  }
+}
