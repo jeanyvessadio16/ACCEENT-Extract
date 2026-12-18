@@ -1,8 +1,6 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   CheckCircle2,
   Download,
@@ -10,17 +8,14 @@ import {
   FileText,
   FileUp,
   Loader2,
-  LogOut,
   PenLine,
   Plus,
-  ScanText,
-  Shield,
   ShieldCheck,
   Sparkles,
-  Trash2,
   Users,
   X,
 } from "lucide-react";
+import { AppSidebarShell } from "@/components/app-sidebar-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -37,7 +32,6 @@ import {
 } from "@/components/participants-table";
 import { ReviewTable, type ReviewRow } from "@/components/review-table";
 import type { Role } from "@/generated/prisma/client";
-import { formatUserDisplayName } from "@/lib/supabase/config";
 import type {
   ExtractedParticipant,
   ParticipantDTO,
@@ -90,14 +84,7 @@ export function ExtractionDashboard({
   userRole = "AUTHOR",
 }: ExtractionDashboardProps) {
   const isAdmin = userRole === "ADMIN";
-  const displayUser = formatUserDisplayName({
-    firstName: userFirstName,
-    lastName: userLastName,
-    email: userEmail,
-  });
-  const router = useRouter();
   const [activeTab, setActiveTab] = React.useState<ActiveTab>(initialTab);
-  const [isSigningOut, setIsSigningOut] = React.useState(false);
   const [participants, setParticipants] = React.useState<ParticipantDTO[]>([]);
   const [activeCount, setActiveCount] = React.useState(0);
   const [trashCount, setTrashCount] = React.useState(0);
@@ -266,108 +253,65 @@ export function ExtractionDashboard({
   const consentCount = participants.filter((p) => p.consentGiven === true).length;
   const signedCount = participants.filter((p) => p.hasSigned).length;
 
+  const headerMeta: Record<ActiveTab, { title: string; subtitle: string }> = {
+    extract: {
+      title: "Extraire une fiche",
+      subtitle:
+        "Numérisez une fiche papier avec Gemini et vérifiez les données.",
+    },
+    list: {
+      title: "Participants enregistrés",
+      subtitle: "Consultez, filtrez, modifiez et exportez vos participants.",
+    },
+    trash: {
+      title: "Corbeille",
+      subtitle: "Restaurez un participant ou supprimez-le définitivement.",
+    },
+  };
+
   return (
-    <div className="min-h-screen bg-muted/20">
-      <header className="border-b bg-background/95 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
-          <Link
-            href="/"
-            className="flex items-center gap-3 transition-opacity hover:opacity-85"
+    <AppSidebarShell
+      activeNav={activeTab}
+      onSelectDashboardTab={setActiveTab}
+      activeCount={activeCount}
+      trashCount={trashCount}
+      userEmail={userEmail}
+      userFirstName={userFirstName}
+      userLastName={userLastName}
+      userRole={userRole}
+      title={headerMeta[activeTab].title}
+      subtitle={headerMeta[activeTab].subtitle}
+      headerActions={
+        <>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setEditingParticipant(null);
+              setDialogOpen(true);
+            }}
           >
-            <div className="flex size-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-              <ScanText className="size-5" />
-            </div>
-            <div>
-              <h1 className="text-lg font-semibold tracking-tight">
-                ACCEENT — Extraction des fiches
-              </h1>
-              <p className="text-xs text-muted-foreground">
-                Numérisation OCR par Gemini, validation et export Excel des
-                participants
-              </p>
-            </div>
-          </Link>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {displayUser && (
-              <div className="hidden items-center gap-1.5 sm:flex">
-                <Badge
-                  variant="outline"
-                  className="max-w-48 truncate"
-                  title={userEmail ?? displayUser}
-                >
-                  {displayUser}
-                </Badge>
-                <Badge
-                  variant={isAdmin ? "default" : "secondary"}
-                >
-                  {isAdmin ? "Admin" : "Auteur"}
-                </Badge>
-              </div>
-            )}
-            {isAdmin && (
-              <Button
-                variant="outline"
-                size="sm"
-                nativeButton={false}
-                render={<Link href="/admin/users" />}
-              >
-                <Shield className="size-4" />
-                Utilisateurs
-              </Button>
-            )}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setEditingParticipant(null);
-                setDialogOpen(true);
-              }}
-            >
-              <Plus className="size-4" />
-              Ajouter
-            </Button>
-            <Button
-              size="sm"
-              nativeButton={false}
-              render={<a href={exportHref} download />}
-            >
-              <Download className="size-4" />
-              Exporter Excel
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={isSigningOut}
-              onClick={async () => {
-                setIsSigningOut(true);
-                try {
-                  await fetch("/auth/signout", { method: "POST" });
-                } finally {
-                  router.push("/login");
-                  router.refresh();
-                }
-              }}
-            >
-              {isSigningOut ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <LogOut className="size-4" />
-              )}
-              <span className="hidden sm:inline">Déconnexion</span>
-            </Button>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
+            <Plus className="size-4" />
+            Ajouter
+          </Button>
+          <Button
+            size="sm"
+            nativeButton={false}
+            render={<a href={exportHref} download />}
+          >
+            <Download className="size-4" />
+            Exporter Excel
+          </Button>
+        </>
+      }
+    >
+      {!isTrashTab && (
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Card size="sm">
             <CardHeader>
               <CardDescription>Total participants</CardDescription>
-              <CardTitle className="text-2xl">{participants.length}</CardTitle>
+              <CardTitle className="text-2xl">{activeCount}</CardTitle>
               <Users className="col-start-2 row-span-2 row-start-1 size-5 self-center text-muted-foreground" />
             </CardHeader>
           </Card>
@@ -398,75 +342,34 @@ export function ExtractionDashboard({
             </CardHeader>
           </Card>
         </section>
+      )}
 
-        {banner && (
-          <div
-            role="status"
-            className={
-              banner.type === "success"
-                ? "flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200"
-                : "flex items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-            }
-          >
-            <div className="flex items-center gap-2">
-              {banner.type === "success" && (
-                <CheckCircle2 className="size-4 shrink-0" />
-              )}
-              <span>{banner.text}</span>
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              onClick={() => setBanner(null)}
-              aria-label="Fermer la notification"
-            >
-              <X className="size-3.5" />
-            </Button>
+      {banner && (
+        <div
+          role="status"
+          className={
+            banner.type === "success"
+              ? "flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200"
+              : "flex items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+          }
+        >
+          <div className="flex items-center gap-2">
+            {banner.type === "success" && (
+              <CheckCircle2 className="size-4 shrink-0" />
+            )}
+            <span>{banner.text}</span>
           </div>
-        )}
-
-        <div className="inline-flex rounded-xl border bg-background p-1">
           <Button
             type="button"
-            size="sm"
-            variant={activeTab === "extract" ? "default" : "ghost"}
-            onClick={() => setActiveTab("extract")}
+            variant="ghost"
+            size="icon-xs"
+            onClick={() => setBanner(null)}
+            aria-label="Fermer la notification"
           >
-            <Sparkles className="size-4" />
-            Extraire une fiche
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant={activeTab === "list" ? "default" : "ghost"}
-            onClick={() => setActiveTab("list")}
-          >
-            <Users className="size-4" />
-            Participants enregistrés
-              <Badge
-                variant={activeTab === "list" ? "secondary" : "outline"}
-                className="ml-1"
-              >
-                {activeCount}
-              </Badge>
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant={activeTab === "trash" ? "default" : "ghost"}
-            onClick={() => setActiveTab("trash")}
-          >
-            <Trash2 className="size-4" />
-            Corbeille
-            <Badge
-              variant={activeTab === "trash" ? "secondary" : "outline"}
-              className="ml-1"
-            >
-              {trashCount}
-            </Badge>
+            <X className="size-3.5" />
           </Button>
         </div>
+      )}
 
         {activeTab === "extract" ? (
           <div className="space-y-6">
@@ -634,8 +537,6 @@ export function ExtractionDashboard({
             }}
           />
         )}
-      </main>
-
       <ParticipantDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
@@ -645,6 +546,6 @@ export function ExtractionDashboard({
           await fetchParticipants();
         }}
       />
-    </div>
+    </AppSidebarShell>
   );
 }
