@@ -2,30 +2,56 @@ import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { z } from "zod";
 import {
   extractedParticipantSchema,
+  hasSessionData,
+  sessionInputSchema,
   type ExtractedParticipant,
+  type SessionInput,
 } from "@/features/participants/schemas";
 
 const EXTRACTION_PROMPT = `Tu es un assistant spécialisé dans l'extraction OCR de fiches manuscrites de présence et de consentement (Consortium Jeunesse Sénégal / ACCEENT).
 
-Analyse ce document et extrais UNIQUEMENT les lignes des participants du tableau central (ignore l'en-tête du programme, le texte juridique, les lignes entièrement vides et le bloc d'attestation de l'interprète en bas de page).
-
-Pour chaque participant présent dans le tableau, retourne les champs suivants :
-- fullName : Prénom et Nom exacts (tel qu'écrits, en corrigeant seulement la casse si nécessaire).
-- phone : Numéro de téléphone sans tirets, ni espaces, ni points (uniquement les chiffres et un éventuel + initial, ex. 767906564, ou null si absent).
-- gender : "MALE" si Sexe est H, M ou Homme ; "FEMALE" si F ou Femme ; null si absent/illisible.
-- age : Nombre entier (entre 1 et 120), ou null si absent/illisible.
-- hasDisability : true si Situation de handicap = Oui, false si Non, null si vide/illisible.
-- email : Adresse e-mail exacte telle qu'écrite sur la fiche, ou null si la case est vide. TRÈS IMPORTANT : n'invente JAMAIS un domaine manquant (par exemple, si la fiche indique "Sambabalde140@" ou "fatoumatabodian07@", recopie exactement ce qui est visible sans ajouter "gmail.com" ou autre).
-- residenceArea : "URBAN" si Milieu de résidence = Urbain, "RURAL" si Rural, null si vide/illisible.
-- consentGiven : true si Consentement = Oui, false si Non, null si vide/illisible.
-- hasSigned : true s'il y a une signature ou un paraphe manuscrit dans la colonne Émargement (signature), false sinon.
-- warning : Une courte note en français si un champ est incomplet, tronqué, raturé ou difficile à lire (ex: "Adresse e-mail incomplète sur la fiche", "Chiffre du téléphone incertain"), sinon null.
+Analyse ce document et extrais :
+1. "session" : les informations de l'en-tête en haut de la fiche (null si absent/illisible) :
+   - programName : Nom du programme (ex: "YEAH").
+   - partnerOrg : Organisation partenaire (ex: "ACCEENT").
+   - activity : Activité (ex: "Leadership").
+   - sessionDate : Date exacte telle qu'écrite (ex: "01 Décembre 2026").
+   - location : Lieu exact (ex: "École des Diplômés de l'Enseignement Supérieur").
+2. "participants" : UNIQUEMENT les lignes des participants du tableau central (ignore le texte juridique, les lignes entièrement vides et le bloc d'attestation de l'interprète en bas de page) :
+   - fullName : Prénom et Nom exacts (tel qu'écrits, en corrigeant seulement la casse si nécessaire).
+   - phone : Numéro de téléphone sans tirets, ni espaces, ni points (uniquement les chiffres et un éventuel + initial, ex. 767906564, ou null si absent).
+   - gender : "MALE" si Sexe est H, M ou Homme ; "FEMALE" si F ou Femme ; null si absent/illisible.
+   - age : Nombre entier (entre 1 et 120), ou null si absent/illisible.
+   - hasDisability : true si Situation de handicap = Oui, false si Non, null si vide/illisible.
+   - email : Adresse e-mail exacte telle qu'écrite sur la fiche, ou null si la case est vide. TRÈS IMPORTANT : n'invente JAMAIS un domaine manquant (par exemple, si la fiche indique "Sambabalde140@" ou "fatoumatabodian07@", recopie exactement ce qui est visible sans ajouter "gmail.com" ou autre).
+   - residenceArea : "URBAN" si Milieu de résidence = Urbain, "RURAL" si Rural, null si vide/illisible.
+   - consentGiven : true si Consentement = Oui, false si Non, null si vide/illisible.
+   - hasSigned : true s'il y a une signature ou un paraphe manuscrit dans la colonne Émargement (signature), false sinon.
+   - warning : Une courte note en français si un champ est incomplet, tronqué, raturé ou difficile à lire (ex: "Adresse e-mail incomplète sur la fiche", "Chiffre du téléphone incertain"), sinon null.
 
 Retourne uniquement un objet JSON conforme au schéma demandé.`;
 
 const EXTRACTION_JSON_SCHEMA = {
   type: "object",
   properties: {
+    session: {
+      type: "object",
+      properties: {
+        programName: { anyOf: [{ type: "string" }, { type: "null" }] },
+        partnerOrg: { anyOf: [{ type: "string" }, { type: "null" }] },
+        activity: { anyOf: [{ type: "string" }, { type: "null" }] },
+        sessionDate: { anyOf: [{ type: "string" }, { type: "null" }] },
+        location: { anyOf: [{ type: "string" }, { type: "null" }] },
+      },
+      required: [
+        "programName",
+        "partnerOrg",
+        "activity",
+        "sessionDate",
+        "location",
+      ],
+      additionalProperties: false,
+    },
     participants: {
       type: "array",
       items: {
@@ -62,7 +88,7 @@ const EXTRACTION_JSON_SCHEMA = {
       },
     },
   },
-  required: ["participants"],
+  required: ["session", "participants"],
   additionalProperties: false,
 };
 
@@ -99,10 +125,15 @@ function getFastThinkingConfig(model: string) {
     : undefined;
 }
 
+export interface ExtractionResult {
+  session: SessionInput | null;
+  participants: ExtractedParticipant[];
+}
+
 export async function extractParticipantsFromFile(
   buffer: Buffer,
   mimeType: string
-): Promise<ExtractedParticipant[]> {
+): Promise<ExtractionResult> {
   const ai = getGeminiClient();
   const model = getGeminiModel();
   const thinkingConfig = getFastThinkingConfig(model);
@@ -180,7 +211,21 @@ export async function extractParticipantsFromFile(
     }
   }
 
-  return results;
+  let session: SessionInput | null = null;
+  if (
+    typeof parsedJson === "object" &&
+    parsedJson !== null &&
+    "session" in parsedJson
+  ) {
+    const parsedSession = sessionInputSchema.safeParse(
+      (parsedJson as { session: unknown }).session
+    );
+    if (parsedSession.success && hasSessionData(parsedSession.data)) {
+      session = parsedSession.data;
+    }
+  }
+
+  return { session, participants: results };
 }
 
 const ASSISTANT_SYSTEM_PROMPT = `Tu es l'assistant IA intégré à l'application ACCEENT Extraction (Consortium Jeunesse Sénégal / ACCEENT), dédiée à la numérisation OCR des fiches de présence et de consentement.

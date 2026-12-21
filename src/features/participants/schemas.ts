@@ -142,6 +142,83 @@ export const extractedParticipantSchema = z.object({
 
 export type ExtractedParticipant = z.infer<typeof extractedParticipantSchema>;
 
+export const sessionInputSchema = z.object({
+  programName: z.preprocess(
+    normalizeOptionalString,
+    z.string().max(200, "Nom de programme trop long").nullable()
+  ),
+  partnerOrg: z.preprocess(
+    normalizeOptionalString,
+    z.string().max(200, "Organisation trop longue").nullable()
+  ),
+  activity: z.preprocess(
+    normalizeOptionalString,
+    z.string().max(200, "Activité trop longue").nullable()
+  ),
+  sessionDate: z.preprocess(
+    normalizeOptionalString,
+    z.string().max(200, "Date trop longue").nullable()
+  ),
+  location: z.preprocess(
+    normalizeOptionalString,
+    z.string().max(200, "Lieu trop long").nullable()
+  ),
+});
+
+export type SessionInput = z.infer<typeof sessionInputSchema>;
+
+export function emptySessionInput(): SessionInput {
+  return {
+    programName: null,
+    partnerOrg: null,
+    activity: null,
+    sessionDate: null,
+    location: null,
+  };
+}
+
+export function hasSessionData(
+  session: SessionInput | null | undefined
+): boolean {
+  if (!session) return false;
+  return Boolean(
+    session.programName ||
+      session.partnerOrg ||
+      session.activity ||
+      session.sessionDate ||
+      session.location
+  );
+}
+
+export interface SessionSummaryDTO {
+  id: string;
+  programName: string | null;
+  partnerOrg: string | null;
+  activity: string | null;
+  sessionDate: string | null;
+  location: string | null;
+  createdAt?: string;
+  participantCount?: number;
+}
+
+export function formatSessionLabel(
+  session: Pick<
+    SessionSummaryDTO,
+    "programName" | "activity" | "sessionDate" | "location"
+  >
+): string {
+  const main = [session.programName, session.activity]
+    .map((part) => part?.trim())
+    .filter(Boolean)
+    .join(" • ");
+  const datePart = session.sessionDate?.trim();
+  if (main && datePart) return `${main} (${datePart})`;
+  if (main) return main;
+  if (datePart) return `Fiche du ${datePart}`;
+  if (session.location?.trim()) return session.location.trim();
+  return "Fiche sans titre";
+}
+
 /**
  * Strict schema enforced when saving or updating a Participant in PostgreSQL.
  */
@@ -168,6 +245,12 @@ export const participantInputSchema = z.object({
   ),
   consentGiven: z.preprocess(normalizeBoolean, z.boolean().nullable()),
   hasSigned: z.boolean().default(false),
+  sessionId: z
+    .preprocess(
+      normalizeOptionalString,
+      z.uuid("Identifiant session invalide").nullable()
+    )
+    .optional(),
 });
 
 export type ParticipantInput = z.infer<typeof participantInputSchema>;
@@ -179,6 +262,13 @@ export const createParticipantsBatchSchema = z.object({
     .array(participantInputSchema)
     .min(1, "Au moins un participant est requis")
     .max(200, "Maximum 200 participants par enregistrement"),
+  session: sessionInputSchema.nullable().optional(),
+  sessionId: z
+    .preprocess(
+      normalizeOptionalString,
+      z.uuid("Identifiant session invalide").nullable()
+    )
+    .optional(),
 });
 
 export interface ParticipantOwnerDTO {
@@ -188,10 +278,27 @@ export interface ParticipantOwnerDTO {
   email: string;
 }
 
+export interface ParticipantPaginationDTO {
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface ParticipantStatsDTO {
+  femaleCount: number;
+  maleCount: number;
+  consentCount: number;
+  signedCount: number;
+}
+
 export interface ParticipantDTO {
   id: string;
   userId?: string | null;
   user?: ParticipantOwnerDTO | null;
+  sessionId?: string | null;
+  session?: SessionSummaryDTO | null;
+  duplicateReasons?: Array<"phone" | "email">;
   fullName: string;
   phone: string | null;
   gender: Gender | null;

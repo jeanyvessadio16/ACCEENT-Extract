@@ -26,25 +26,47 @@ enum ResidenceArea {
   @@map("residence_area")
 }
 
+model AttendanceSession {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  userId       String?  @map("user_id") @db.Uuid
+  user         User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  programName  String?  @map("program_name")
+  partnerOrg   String?  @map("partner_org")
+  activity     String?
+  sessionDate  String?  @map("session_date")
+  location     String?
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  participants Participant[]
+
+  @@index([userId, createdAt])
+  @@map("attendance_sessions")
+}
+
 model Participant {
-  id            String         @id @default(uuid(7)) @db.Uuid
-  userId        String?        @map("user_id") @db.Uuid
-  user          User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
-  fullName      String         @map("full_name") // Prénom/Nom
+  id            String             @id @default(uuid(7)) @db.Uuid
+  userId        String?            @map("user_id") @db.Uuid
+  user          User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+  sessionId     String?            @map("session_id") @db.Uuid
+  session       AttendanceSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  fullName      String             @map("full_name") // Prénom/Nom
   phone         String? // N° téléphone
   gender        Gender? // Sexe (H/F)
-  age           Int?           @db.SmallInt // Âge
-  hasDisability Boolean?       @map("has_disability") // Situation de handicap (Oui/Non)
+  age           Int?               @db.SmallInt // Âge
+  hasDisability Boolean?           @map("has_disability") // Situation de handicap (Oui/Non)
   email         String? // E-mail
-  residenceArea ResidenceArea? @map("residence_area") // Milieu de résidence (Urbain/Rural)
-  consentGiven  Boolean?       @map("consent_given") // Consentement (Oui/Non)
-  hasSigned     Boolean        @default(false) @map("has_signed") // Émargement (signature)
-  deletedAt     DateTime?      @map("deleted_at") @db.Timestamptz
-  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+  residenceArea ResidenceArea?     @map("residence_area") // Milieu de résidence (Urbain/Rural)
+  consentGiven  Boolean?           @map("consent_given") // Consentement (Oui/Non)
+  hasSigned     Boolean            @default(false) @map("has_signed") // Émargement (signature)
+  deletedAt     DateTime?          @map("deleted_at") @db.Timestamptz
+  createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime           @updatedAt @map("updated_at") @db.Timestamptz
 
   @@index([userId])
+  @@index([sessionId])
   @@index([deletedAt])
+  @@index([userId, deletedAt, createdAt])
   @@index([fullName])
   @@index([phone])
   @@index([email])
@@ -67,8 +89,50 @@ model User {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  participants Participant[]
+  participants           Participant[]
+  sessions               AttendanceSession[]
+  assistantConversations AssistantConversation[]
+  aiRequestLogs          AiRequestLog[]
 
   @@index([role])
   @@map("users")
+}
+
+model AssistantConversation {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  scope     String   @default("all")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  messages AssistantMessage[]
+
+  @@index([userId, updatedAt])
+  @@map("assistant_conversations")
+}
+
+model AssistantMessage {
+  id             String                @id @default(uuid(7)) @db.Uuid
+  conversationId String                @map("conversation_id") @db.Uuid
+  conversation   AssistantConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           String
+  content        String
+  isVoice        Boolean               @default(false) @map("is_voice")
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([conversationId, createdAt])
+  @@map("assistant_messages")
+}
+
+model AiRequestLog {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([userId, endpoint, createdAt])
+  @@map("ai_request_logs")
 }

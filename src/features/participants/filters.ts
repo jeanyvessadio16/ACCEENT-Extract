@@ -1,8 +1,11 @@
-import type { Prisma, Role } from "@/generated/prisma/client";
+import { z } from "zod";
+import type { Prisma, PrismaClient, Role } from "@/generated/prisma/client";
 import {
   genderSchema,
   residenceAreaSchema,
 } from "@/features/participants/schemas";
+
+const sessionUuidSchema = z.uuid();
 
 /**
  * Builds a Prisma `ParticipantWhereInput` from URL query parameters (`q`, `gender`, `residenceArea`, `consentGiven`).
@@ -44,7 +47,68 @@ export function buildParticipantWhere(
     where.consentGiven = null;
   }
 
+  const sessionParam = searchParams.get("sessionId");
+  if (sessionParam === "none") {
+    where.sessionId = null;
+  } else if (sessionParam && sessionUuidSchema.safeParse(sessionParam).success) {
+    where.sessionId = sessionParam;
+  }
+
   return where;
+}
+
+/**
+ * Finds phone numbers and email addresses appearing more than once among active participants
+ * within the caller's ownership scope.
+ */
+export async function findDuplicateKeys(
+  prisma: PrismaClient,
+  ownerWhere: Prisma.ParticipantWhereInput
+): Promise<{ duplicatePhones: Set<string>; duplicateEmails: Set<string> }> {
+  const [phoneGroups, emailGroups] = await Promise.all([
+    prisma.participant.groupBy({
+      by: ["phone"],
+      where: {
+        ...ownerWhere,
+        deletedAt: null,
+        phone: { not: null },
+        NOT: { phone: "" },
+      },
+      _count: { id: true },
+      having: {
+        id: {
+          _count: { gt: 1 },
+        },
+      },
+    }),
+    prisma.participant.groupBy({
+      by: ["email"],
+      where: {
+        ...ownerWhere,
+        deletedAt: null,
+        email: { not: null },
+        NOT: { email: "" },
+      },
+      _count: { id: true },
+      having: {
+        id: {
+          _count: { gt: 1 },
+        },
+      },
+    }),
+  ]);
+
+  const duplicatePhones = new Set<string>();
+  for (const group of phoneGroups) {
+    if (group.phone) duplicatePhones.add(group.phone);
+  }
+
+  const duplicateEmails = new Set<string>();
+  for (const group of emailGroups) {
+    if (group.email) duplicateEmails.add(group.email);
+  }
+
+  return { duplicatePhones, duplicateEmails };
 }
 
 /**

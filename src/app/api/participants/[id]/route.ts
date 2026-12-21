@@ -38,6 +38,22 @@ export async function PATCH(request: Request, context: IdRouteContext) {
       );
     }
 
+    if (typeof data.sessionId === "string" && data.sessionId.length > 0) {
+      const session = await prisma.attendanceSession.findFirst({
+        where:
+          auth.user.role === "ADMIN"
+            ? { id: data.sessionId }
+            : { id: data.sessionId, userId: auth.user.id },
+        select: { id: true },
+      });
+      if (!session) {
+        return Response.json(
+          { error: "Session ou fiche introuvable." },
+          { status: 404 }
+        );
+      }
+    }
+
     const where: Prisma.ParticipantWhereUniqueInput =
       auth.user.role === "ADMIN"
         ? { id: idResult.id, deletedAt: null }

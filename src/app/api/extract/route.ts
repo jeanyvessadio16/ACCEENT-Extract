@@ -1,5 +1,6 @@
 import { handleAiRouteError } from "@/lib/api";
 import { extractParticipantsFromFile } from "@/lib/gemini";
+import { checkAndRecordAiRateLimit } from "@/lib/rate-limit";
 import { requireAuth } from "@/lib/supabase/auth";
 
 const ALLOWED_MIME_TYPES = new Set([
@@ -17,6 +18,9 @@ export async function POST(request: Request) {
   if ("response" in auth) return auth.response;
 
   try {
+    const rate = await checkAndRecordAiRateLimit(auth.user.id, "extract");
+    if (!rate.allowed) return rate.response;
+
     let formData: FormData;
     try {
       formData = await request.formData();
@@ -60,9 +64,12 @@ export async function POST(request: Request) {
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
-    const participants = await extractParticipantsFromFile(buffer, mimeType);
+    const result = await extractParticipantsFromFile(buffer, mimeType);
 
-    return Response.json({ participants });
+    return Response.json({
+      session: result.session,
+      participants: result.participants,
+    });
   } catch (error) {
     return handleAiRouteError(
       "POST /api/extract",

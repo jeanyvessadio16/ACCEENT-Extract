@@ -15,7 +15,7 @@ Application web d'extraction OCR des **fiches de présence et de consentement** 
 ```text
 prisma/
 ├── migrations/                  # Migrations SQL Prisma (PostgreSQL / Supabase)
-└── schema.prisma                # Modèles Participant, User et enum Role
+└── schema.prisma                # Modèles AttendanceSession, Participant, User, Role, AssistantConversation, AssistantMessage, AiRequestLog
 src/
 ├── proxy.ts                     # Proxy Next.js 16 (rafraîchissement session & protection des routes)
 ├── app/                         # Routes App Router uniquement (pages fines + API handlers)

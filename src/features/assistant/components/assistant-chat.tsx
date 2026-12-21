@@ -13,11 +13,15 @@ import {
   Copy,
   FileCheck2,
   HelpCircle,
+  History,
+  Loader2,
   MailWarning,
+  MessageSquare,
   Mic,
   RefreshCw,
   Sparkles,
   SquarePen,
+  Trash2,
   X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -36,6 +40,14 @@ interface ChatMessage {
   content: string;
   timeLabel: string;
   isVoice?: boolean;
+}
+
+interface ConversationSummary {
+  id: string;
+  title: string;
+  scope: "all" | "mine";
+  updatedAt: string;
+  messageCount: number;
 }
 
 interface AssistantChatProps {
@@ -90,11 +102,21 @@ const SUGGESTION_CARDS = [
   },
 ] as const;
 
-function formatTimeLabel(): string {
+function formatTimeLabel(iso?: string): string {
+  const date = iso ? new Date(iso) : new Date();
   return new Intl.DateTimeFormat("fr-FR", {
     hour: "2-digit",
     minute: "2-digit",
-  }).format(new Date());
+  }).format(date);
+}
+
+function formatConversationDate(iso: string): string {
+  return new Intl.DateTimeFormat("fr-FR", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(iso));
 }
 
 function formatDuration(seconds: number): string {
@@ -125,6 +147,19 @@ export function AssistantChat({
   userFirstName,
 }: AssistantChatProps) {
   const [messages, setMessages] = React.useState<ChatMessage[]>([]);
+  const [conversationId, setConversationId] = React.useState<string | null>(
+    null
+  );
+  const [conversations, setConversations] = React.useState<
+    ConversationSummary[]
+  >([]);
+  const [historyOpen, setHistoryOpen] = React.useState(false);
+  const [isLoadingHistory, setIsLoadingHistory] = React.useState(false);
+  const [isLoadingConversation, setIsLoadingConversation] =
+    React.useState(false);
+  const [deletingConvId, setDeletingConvId] = React.useState<string | null>(
+    null
+  );
   const [input, setInput] = React.useState("");
   const [isSending, setIsSending] = React.useState(false);
   const [isTranscribing, setIsTranscribing] = React.useState(false);
@@ -144,6 +179,7 @@ export function AssistantChat({
   const cancelRecordingRef = React.useRef(false);
   const messagesRef = React.useRef<ChatMessage[]>(messages);
   const scopeRef = React.useRef<"all" | "mine">(scope);
+  const conversationIdRef = React.useRef<string | null>(conversationId);
 
   React.useEffect(() => {
     messagesRef.current = messages;
@@ -152,6 +188,131 @@ export function AssistantChat({
   React.useEffect(() => {
     scopeRef.current = scope;
   }, [scope]);
+
+  React.useEffect(() => {
+    conversationIdRef.current = conversationId;
+  }, [conversationId]);
+
+  const loadConversations = React.useCallback(async () => {
+    setIsLoadingHistory(true);
+    try {
+      const response = await fetch("/api/assistant/conversations", {
+        cache: "no-store",
+      });
+      const data = await readApiJson<{
+        conversations?: ConversationSummary[];
+        error?: string;
+      }>(response, "Impossible de charger l'historique.");
+      setConversations(data.conversations ?? []);
+    } catch {
+      // Non-blocking history fetch failure.
+    } finally {
+      setIsLoadingHistory(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await fetch("/api/assistant/conversations", {
+          cache: "no-store",
+        });
+        const data = await readApiJson<{
+          conversations?: ConversationSummary[];
+          error?: string;
+        }>(response, "Impossible de charger l'historique.");
+        if (!cancelled) {
+          setConversations(data.conversations ?? []);
+        }
+      } catch {
+        // Non-blocking initial history fetch failure.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function openConversation(id: string) {
+    if (isSending || isRecording) return;
+    setIsLoadingConversation(true);
+    setError(null);
+    setIsAuthError(false);
+    try {
+      const response = await fetch(`/api/assistant/conversations/${id}`, {
+        cache: "no-store",
+      });
+      const data = await readApiJson<{
+        conversation?: {
+          id: string;
+          title: string;
+          scope: "all" | "mine";
+          messages: Array<{
+            id: string;
+            role: "user" | "assistant";
+            content: string;
+            isVoice: boolean;
+            createdAt: string;
+          }>;
+        };
+        error?: string;
+      }>(response, "Impossible de charger cette conversation.");
+
+      if (!data.conversation) {
+        throw new Error("Conversation introuvable.");
+      }
+
+      setConversationId(data.conversation.id);
+      if (isAdmin && data.conversation.scope !== scope) {
+        onScopeChange(data.conversation.scope);
+      }
+      setMessages(
+        data.conversation.messages.map((m) => ({
+          id: m.id,
+          role: m.role,
+          content: m.content,
+          isVoice: m.isVoice,
+          timeLabel: formatTimeLabel(m.createdAt),
+        }))
+      );
+      setHistoryOpen(false);
+      setShowScrollDown(false);
+    } catch (err) {
+      setIsAuthError(err instanceof HttpError && err.status === 401);
+      setError(
+        toUserErrorMessage(err, "Impossible de charger cette conversation.")
+      );
+    } finally {
+      setIsLoadingConversation(false);
+    }
+  }
+
+  async function deleteConversation(id: string) {
+    setDeletingConvId(id);
+    setError(null);
+    try {
+      const response = await fetch(`/api/assistant/conversations/${id}`, {
+        method: "DELETE",
+      });
+      await readApiJson<{ error?: string }>(
+        response,
+        "Impossible de supprimer cette conversation."
+      );
+      setConversations((prev) => prev.filter((c) => c.id !== id));
+      if (conversationId === id) {
+        setConversationId(null);
+        setMessages([]);
+        setShowScrollDown(false);
+      }
+    } catch (err) {
+      setError(
+        toUserErrorMessage(err, "Impossible de supprimer cette conversation.")
+      );
+    } finally {
+      setDeletingConvId(null);
+    }
+  }
 
   React.useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -263,6 +424,9 @@ export function AssistantChat({
         )
       );
       formData.append("scope", isAdmin ? scopeRef.current : "mine");
+      if (conversationIdRef.current) {
+        formData.append("conversationId", conversationIdRef.current);
+      }
 
       const response = await fetchWithTimeout(
         "/api/assistant",
@@ -276,11 +440,16 @@ export function AssistantChat({
       const data = await readApiJson<{
         transcript?: string;
         answer?: string;
+        conversationId?: string;
         error?: string;
       }>(response, "Impossible de traiter votre question vocale.");
 
       if (!data.answer) {
         throw new Error("Réponse vide reçue depuis l'assistant.");
+      }
+
+      if (data.conversationId) {
+        setConversationId(data.conversationId);
       }
 
       const finalTranscript = data.transcript?.trim() || "Message vocal";
@@ -295,6 +464,7 @@ export function AssistantChat({
           timeLabel: formatTimeLabel(),
         },
       ]);
+      void loadConversations();
     } catch (err) {
       setMessages(previousMessages);
       setIsAuthError(err instanceof HttpError && err.status === 401);
@@ -409,7 +579,10 @@ export function AssistantChat({
     }
   }
 
-  async function requestCompletion(conversation: ChatMessage[]) {
+  async function requestCompletion(
+    conversation: ChatMessage[],
+    options?: { replaceLastAssistant?: boolean }
+  ) {
     const response = await fetchWithTimeout(
       "/api/assistant",
       {
@@ -421,6 +594,8 @@ export function AssistantChat({
             content,
           })),
           scope: isAdmin ? scope : "mine",
+          conversationId,
+          replaceLastAssistant: options?.replaceLastAssistant ?? false,
         }),
       },
       45000
@@ -428,11 +603,16 @@ export function AssistantChat({
 
     const data = await readApiJson<{
       answer?: string;
+      conversationId?: string;
       error?: string;
     }>(response, "Impossible d'obtenir une réponse de l'assistant.");
 
     if (!data.answer) {
       throw new Error("Réponse vide reçue depuis l'assistant.");
+    }
+
+    if (data.conversationId) {
+      setConversationId(data.conversationId);
     }
 
     return data.answer;
@@ -470,6 +650,7 @@ export function AssistantChat({
           timeLabel: formatTimeLabel(),
         },
       ]);
+      void loadConversations();
     } catch (err) {
       setMessages(previousMessages);
       setInput(trimmed);
@@ -500,7 +681,9 @@ export function AssistantChat({
     setIsSending(true);
 
     try {
-      const answer = await requestCompletion(withoutLast);
+      const answer = await requestCompletion(withoutLast, {
+        replaceLastAssistant: true,
+      });
       setMessages([
         ...withoutLast,
         {
@@ -510,6 +693,7 @@ export function AssistantChat({
           timeLabel: formatTimeLabel(),
         },
       ]);
+      void loadConversations();
     } catch (err) {
       setMessages(previousMessages);
       setIsAuthError(err instanceof HttpError && err.status === 401);
@@ -596,20 +780,44 @@ export function AssistantChat({
         </div>
 
         <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant={historyOpen ? "secondary" : "ghost"}
+            size="xs"
+            disabled={isSending || isRecording}
+            onClick={() => {
+              const next = !historyOpen;
+              setHistoryOpen(next);
+              if (next) void loadConversations();
+            }}
+            className="gap-1.5"
+          >
+            <History className="size-3.5" />
+            <span className="hidden sm:inline">Historique</span>
+            {conversations.length > 0 && (
+              <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
+                {conversations.length}
+              </Badge>
+            )}
+          </Button>
+
           <Badge variant="outline" className="hidden gap-1 sm:inline-flex">
             <Sparkles className="size-3 text-primary" />
             Gemini
           </Badge>
 
-          {messages.length > 0 && (
+          {(messages.length > 0 || conversationId) && (
             <Button
               type="button"
               variant="ghost"
               size="xs"
               disabled={isSending || isRecording}
               onClick={() => {
+                setConversationId(null);
                 setMessages([]);
                 setError(null);
+                setIsAuthError(false);
+                setHistoryOpen(false);
                 setShowScrollDown(false);
               }}
               className="gap-1.5 text-muted-foreground hover:text-foreground"
@@ -620,6 +828,98 @@ export function AssistantChat({
           )}
         </div>
       </div>
+
+      {/* History overlay panel (keeps viewport layout fixed) */}
+      {historyOpen && (
+        <div className="absolute inset-0 top-[45px] z-20 flex bg-black/25 backdrop-blur-[1px]">
+          <div className="flex h-full w-full max-w-sm flex-col border-r bg-background shadow-xl">
+            <div className="flex items-center justify-between border-b px-4 py-3">
+              <div className="flex items-center gap-2">
+                <History className="size-4 text-primary" />
+                <p className="font-heading text-sm font-semibold">
+                  Conversations récentes
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                onClick={() => setHistoryOpen(false)}
+                aria-label="Fermer l'historique"
+              >
+                <X className="size-4" />
+              </Button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
+              {isLoadingHistory && conversations.length === 0 ? (
+                <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted-foreground">
+                  <Loader2 className="size-4 animate-spin" />
+                  Chargement…
+                </div>
+              ) : conversations.length === 0 ? (
+                <div className="py-10 text-center text-xs text-muted-foreground">
+                  Aucune conversation enregistrée pour le moment.
+                </div>
+              ) : (
+                conversations.map((conv) => {
+                  const isActive = conv.id === conversationId;
+                  return (
+                    <div
+                      key={conv.id}
+                      className={cn(
+                        "group flex items-start gap-2 rounded-xl border p-2.5 transition-colors",
+                        isActive
+                          ? "border-primary/40 bg-primary/5"
+                          : "border-transparent bg-muted/30 hover:border-border hover:bg-muted/60"
+                      )}
+                    >
+                      <button
+                        type="button"
+                        disabled={isLoadingConversation}
+                        onClick={() => void openConversation(conv.id)}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />
+                          <span className="truncate text-xs font-medium text-foreground">
+                            {conv.title}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                          {formatConversationDate(conv.updatedAt)} ·{" "}
+                          {conv.messageCount} msg
+                        </p>
+                      </button>
+
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        disabled={deletingConvId === conv.id}
+                        onClick={() => void deleteConversation(conv.id)}
+                        aria-label={`Supprimer ${conv.title}`}
+                        className="shrink-0 text-muted-foreground hover:text-destructive"
+                      >
+                        {deletingConvId === conv.id ? (
+                          <Loader2 className="size-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="size-3.5" />
+                        )}
+                      </Button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+          <div
+            className="flex-1"
+            onClick={() => setHistoryOpen(false)}
+            aria-hidden="true"
+          />
+        </div>
+      )}
 
       {/* Scrollable conversation area */}
       <div

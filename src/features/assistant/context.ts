@@ -1,3 +1,4 @@
+import { formatSessionLabel } from "@/features/participants/schemas";
 import { prisma } from "@/lib/prisma";
 import type { AppUser } from "@/lib/supabase/auth";
 import { formatUserDisplayName } from "@/lib/supabase/config";
@@ -40,6 +41,7 @@ export async function buildAssistantContext(
     missingPhoneCount,
     ageAgg,
     totalUsers,
+    sessions,
     rows,
   ] = await Promise.all([
     prisma.participant.count({ where: activeWhere }),
@@ -76,6 +78,22 @@ export async function buildAssistantContext(
       _count: { age: true },
     }),
     includeOwner ? prisma.user.count() : Promise.resolve(null),
+    prisma.attendanceSession.findMany({
+      where: ownerWhere,
+      orderBy: { createdAt: "desc" },
+      take: 15,
+      select: {
+        programName: true,
+        activity: true,
+        sessionDate: true,
+        location: true,
+        _count: {
+          select: {
+            participants: { where: { deletedAt: null } },
+          },
+        },
+      },
+    }),
     prisma.participant.findMany({
       where: activeWhere,
       orderBy: { createdAt: "desc" },
@@ -91,6 +109,14 @@ export async function buildAssistantContext(
         consentGiven: true,
         hasSigned: true,
         createdAt: true,
+        session: {
+          select: {
+            programName: true,
+            activity: true,
+            sessionDate: true,
+            location: true,
+          },
+        },
         ...(includeOwner
           ? {
               user: {
@@ -127,6 +153,7 @@ export async function buildAssistantContext(
             : null,
       consentement: row.consentGiven,
       signe: row.hasSigned,
+      session: row.session ? formatSessionLabel(row.session) : null,
       creeLe: row.createdAt.toISOString().slice(0, 10),
       ...(owner ? { ajoutePar: owner } : {}),
     };
@@ -160,6 +187,11 @@ export async function buildAssistantContext(
       ageRenseigne: ageAgg._count.age,
       ...(totalUsers !== null ? { totalUtilisateurs: totalUsers } : {}),
     },
+    sessions: sessions.map((s) => ({
+      libelle: formatSessionLabel(s),
+      lieu: s.location,
+      participantsActifs: s._count.participants,
+    })),
     listeParticipants: {
       inclus: rows.length,
       total: totalActive,

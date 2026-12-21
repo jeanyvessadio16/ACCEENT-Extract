@@ -33,9 +33,14 @@ import {
 } from "@/features/participants/components/participants-table";
 import { ReviewTable, type ReviewRow } from "@/features/participants/components/review-table";
 import type { Role } from "@/generated/prisma/client";
-import type {
-  ExtractedParticipant,
-  ParticipantDTO,
+import {
+  emptySessionInput,
+  type ExtractedParticipant,
+  type ParticipantDTO,
+  type ParticipantPaginationDTO,
+  type ParticipantStatsDTO,
+  type SessionInput,
+  type SessionSummaryDTO,
 } from "@/features/participants/schemas";
 import {
   fetchWithTimeout,
@@ -67,15 +72,22 @@ const ACCEPTED_MIME_TYPES = new Set([
 function buildQueryString(
   filters: ParticipantFilters,
   isAdmin: boolean,
-  isTrash = false
+  isTrash = false,
+  pagination?: { page: number; pageSize: number }
 ): string {
   const params = new URLSearchParams();
   if (filters.q.trim()) params.set("q", filters.q.trim());
   if (filters.gender) params.set("gender", filters.gender);
   if (filters.residenceArea) params.set("residenceArea", filters.residenceArea);
   if (filters.consentGiven) params.set("consentGiven", filters.consentGiven);
+  if (filters.sessionId) params.set("sessionId", filters.sessionId);
+  if (filters.duplicatesOnly && !isTrash) params.set("duplicatesOnly", "true");
   if (isAdmin && filters.scope === "mine") params.set("scope", "mine");
   if (isTrash) params.set("trash", "true");
+  if (pagination) {
+    params.set("page", String(pagination.page));
+    params.set("pageSize", String(pagination.pageSize));
+  }
   const qs = params.toString();
   return qs ? `?${qs}` : "";
 }
@@ -100,14 +112,32 @@ export function ExtractionDashboard({
   const isAdmin = userRole === "ADMIN";
   const [activeTab, setActiveTab] = React.useState<ActiveTab>(initialTab);
   const [participants, setParticipants] = React.useState<ParticipantDTO[]>([]);
+  const [sessions, setSessions] = React.useState<SessionSummaryDTO[]>([]);
   const [activeCount, setActiveCount] = React.useState(0);
   const [trashCount, setTrashCount] = React.useState(0);
+  const [duplicateCount, setDuplicateCount] = React.useState(0);
+  const [stats, setStats] = React.useState<ParticipantStatsDTO>({
+    femaleCount: 0,
+    maleCount: 0,
+    consentCount: 0,
+    signedCount: 0,
+  });
+  const [page, setPage] = React.useState(1);
+  const [pageSize, setPageSize] = React.useState(25);
+  const [pagination, setPagination] = React.useState<ParticipantPaginationDTO>({
+    page: 1,
+    pageSize: 25,
+    total: 0,
+    totalPages: 1,
+  });
   const [isLoadingList, setIsLoadingList] = React.useState(true);
   const [filters, setFilters] = React.useState<ParticipantFilters>({
     q: "",
     gender: "",
     residenceArea: "",
     consentGiven: "",
+    sessionId: "",
+    duplicatesOnly: false,
     scope: isAdmin ? "all" : "mine",
   });
 
@@ -119,6 +149,9 @@ export function ExtractionDashboard({
   >("idle");
   const [extractSeconds, setExtractSeconds] = React.useState(0);
   const [reviewRows, setReviewRows] = React.useState<ReviewRow[] | null>(null);
+  const [extractedSession, setExtractedSession] = React.useState<SessionInput>(
+    () => emptySessionInput()
+  );
   const isExtracting = extractPhase !== "idle";
 
   const [dialogOpen, setDialogOpen] = React.useState(false);
@@ -150,10 +183,27 @@ export function ExtractionDashboard({
     [filters, isAdmin]
   );
   const apiQueryString = React.useMemo(
-    () => buildQueryString(filters, isAdmin, isTrashTab),
-    [filters, isAdmin, isTrashTab]
+    () => buildQueryString(filters, isAdmin, isTrashTab, { page, pageSize }),
+    [filters, isAdmin, isTrashTab, page, pageSize]
   );
   const exportHref = `/api/participants/export${exportQueryString}`;
+
+  const fetchSessions = React.useCallback(async () => {
+    try {
+      const scopeQuery =
+        isAdmin && filters.scope === "mine" ? "?scope=mine" : "";
+      const response = await fetch(`/api/sessions${scopeQuery}`, {
+        cache: "no-store",
+      });
+      const data = await readApiJson<{
+        sessions?: SessionSummaryDTO[];
+        error?: string;
+      }>(response, "Impossible de charger les sessions.");
+      setSessions(data.sessions ?? []);
+    } catch {
+      // Non-blocking session list failure.
+    }
+  }, [isAdmin, filters.scope]);
 
   const fetchParticipants = React.useCallback(async () => {
     setIsLoadingList(true);
@@ -165,11 +215,24 @@ export function ExtractionDashboard({
         participants?: ParticipantDTO[];
         activeCount?: number;
         trashCount?: number;
+        duplicateCount?: number;
+        stats?: ParticipantStatsDTO;
+        pagination?: ParticipantPaginationDTO;
         error?: string;
       }>(response, "Impossible de charger la liste.");
       setParticipants(data.participants ?? []);
       setActiveCount(data.activeCount ?? data.participants?.length ?? 0);
       setTrashCount(data.trashCount ?? 0);
+      setDuplicateCount(data.duplicateCount ?? 0);
+      if (data.stats) {
+        setStats(data.stats);
+      }
+      if (data.pagination) {
+        setPagination(data.pagination);
+        if (data.pagination.page !== page) {
+          setPage(data.pagination.page);
+        }
+      }
     } catch (err) {
       setBanner({
         type: "error",
@@ -181,7 +244,21 @@ export function ExtractionDashboard({
     } finally {
       setIsLoadingList(false);
     }
-  }, [apiQueryString]);
+  }, [apiQueryString, page]);
+
+  React.useEffect(() => {
+    const timer = setTimeout(() => {
+      void fetchSessions();
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [fetchSessions]);
+
+  const handleFiltersChange: React.Dispatch<
+    React.SetStateAction<ParticipantFilters>
+  > = React.useCallback((updater) => {
+    setFilters(updater);
+    setPage(1);
+  }, []);
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
@@ -255,6 +332,7 @@ export function ExtractionDashboard({
       );
 
       const data = await readApiJson<{
+        session?: SessionInput | null;
         participants?: ExtractedParticipant[];
         error?: string;
       }>(response, "Erreur lors de l'extraction.");
@@ -272,6 +350,7 @@ export function ExtractionDashboard({
         .toFixed(1)
         .replace(".", ",");
 
+      setExtractedSession(data.session ?? emptySessionInput());
       setReviewRows(
         extracted.map((item) => ({
           ...item,
@@ -297,15 +376,13 @@ export function ExtractionDashboard({
     setSelectedFile(null);
     setPreviewUrl(null);
     setReviewRows(null);
+    setExtractedSession(emptySessionInput());
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
   }
 
-  const femaleCount = participants.filter((p) => p.gender === "FEMALE").length;
-  const maleCount = participants.filter((p) => p.gender === "MALE").length;
-  const consentCount = participants.filter((p) => p.consentGiven === true).length;
-  const signedCount = participants.filter((p) => p.hasSigned).length;
+  const { femaleCount, maleCount, consentCount, signedCount } = stats;
 
   const headerMeta: Record<ActiveTab, { title: string; subtitle: string }> = {
     extract: {
@@ -332,7 +409,10 @@ export function ExtractionDashboard({
     <AppSidebarShell
       activeNav={activeTab}
       basePath={basePath}
-      onSelectDashboardTab={setActiveTab}
+      onSelectDashboardTab={(tab) => {
+        setActiveTab(tab);
+        setPage(1);
+      }}
       activeCount={activeCount}
       trashCount={trashCount}
       userEmail={userEmail}
@@ -545,6 +625,8 @@ export function ExtractionDashboard({
             {reviewRows && (
               <ReviewTable
                 rows={reviewRows}
+                session={extractedSession}
+                onChangeSession={setExtractedSession}
                 previewUrl={previewUrl}
                 isPdf={selectedFile?.type === "application/pdf"}
                 fileName={selectedFile?.name ?? null}
@@ -557,11 +639,12 @@ export function ExtractionDashboard({
                 onSaved={async (count) => {
                   resetExtraction();
                   setActiveTab("list");
+                  setPage(1);
                   setBanner({
                     type: "success",
                     text: `${count} participant(s) enregistré(s) dans la base de données.`,
                   });
-                  await fetchParticipants();
+                  await Promise.all([fetchParticipants(), fetchSessions()]);
                 }}
               />
             )}
@@ -570,9 +653,10 @@ export function ExtractionDashboard({
           <AssistantChat
             isAdmin={isAdmin}
             scope={filters.scope}
-            onScopeChange={(scope) =>
-              setFilters((prev) => ({ ...prev, scope }))
-            }
+            onScopeChange={(scope) => {
+              setFilters((prev) => ({ ...prev, scope }));
+              setPage(1);
+            }}
             activeCount={activeCount}
             userFirstName={userFirstName}
           />
@@ -581,7 +665,15 @@ export function ExtractionDashboard({
             participants={participants}
             isLoading={isLoadingList}
             filters={filters}
-            onFiltersChange={setFilters}
+            onFiltersChange={handleFiltersChange}
+            sessions={sessions}
+            pagination={pagination}
+            onPageChange={setPage}
+            onPageSizeChange={(nextSize) => {
+              setPageSize(nextSize);
+              setPage(1);
+            }}
+            duplicateCount={duplicateCount}
             totalCount={isTrashTab ? trashCount : activeCount}
             exportHref={exportHref}
             isAdmin={isAdmin}
@@ -596,35 +688,35 @@ export function ExtractionDashboard({
                 type: "success",
                 text: "Participant déplacé dans la corbeille.",
               });
-              await fetchParticipants();
+              await Promise.all([fetchParticipants(), fetchSessions()]);
             }}
             onRestored={async () => {
               setBanner({
                 type: "success",
                 text: "Participant restauré.",
               });
-              await fetchParticipants();
+              await Promise.all([fetchParticipants(), fetchSessions()]);
             }}
             onPermanentDeleted={async () => {
               setBanner({
                 type: "success",
                 text: "Participant supprimé définitivement.",
               });
-              await fetchParticipants();
+              await Promise.all([fetchParticipants(), fetchSessions()]);
             }}
             onDeletedAll={async (count) => {
               setBanner({
                 type: "success",
                 text: `${count} participant(s) déplacé(s) dans la corbeille.`,
               });
-              await fetchParticipants();
+              await Promise.all([fetchParticipants(), fetchSessions()]);
             }}
             onEmptiedTrash={async (count) => {
               setBanner({
                 type: "success",
                 text: `${count} participant(s) supprimé(s) définitivement de la corbeille.`,
               });
-              await fetchParticipants();
+              await Promise.all([fetchParticipants(), fetchSessions()]);
             }}
           />
         )}
@@ -632,9 +724,10 @@ export function ExtractionDashboard({
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         participant={editingParticipant}
+        sessions={sessions}
         onSaved={async (message) => {
           setBanner({ type: "success", text: message });
-          await fetchParticipants();
+          await Promise.all([fetchParticipants(), fetchSessions()]);
         }}
       />
     </AppSidebarShell>

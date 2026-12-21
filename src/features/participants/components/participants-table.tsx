@@ -44,7 +44,10 @@ import { NATIVE_SELECT_CLASS } from "@/components/shared/form-styles";
 import {
   GENDER_LABELS,
   RESIDENCE_LABELS,
+  formatSessionLabel,
   type ParticipantDTO,
+  type ParticipantPaginationDTO,
+  type SessionSummaryDTO,
 } from "@/features/participants/schemas";
 import { readApiJson, toUserErrorMessage } from "@/lib/http";
 import { formatUserDisplayName } from "@/lib/supabase/config";
@@ -54,6 +57,8 @@ export interface ParticipantFilters {
   gender: string;
   residenceArea: string;
   consentGiven: string;
+  sessionId: string;
+  duplicatesOnly: boolean;
   scope: "all" | "mine";
 }
 
@@ -62,6 +67,11 @@ interface ParticipantsTableProps {
   isLoading: boolean;
   filters: ParticipantFilters;
   onFiltersChange: React.Dispatch<React.SetStateAction<ParticipantFilters>>;
+  sessions: SessionSummaryDTO[];
+  pagination: ParticipantPaginationDTO;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (size: number) => void;
+  duplicateCount: number;
   onEdit: (participant: ParticipantDTO) => void;
   onDeleted: () => Promise<void> | void;
   onRestored?: () => Promise<void> | void;
@@ -97,6 +107,11 @@ export function ParticipantsTable({
   isLoading,
   filters,
   onFiltersChange,
+  sessions,
+  pagination,
+  onPageChange,
+  onPageSizeChange,
+  duplicateCount,
   onEdit,
   onDeleted,
   onRestored,
@@ -138,7 +153,9 @@ export function ParticipantsTable({
     filters.q.trim().length > 0 ||
     filters.gender.length > 0 ||
     filters.residenceArea.length > 0 ||
-    filters.consentGiven.length > 0;
+    filters.consentGiven.length > 0 ||
+    filters.sessionId.length > 0 ||
+    filters.duplicatesOnly;
 
   async function confirmDelete() {
     if (!deleteTarget) return;
@@ -265,7 +282,7 @@ export function ParticipantsTable({
               <CardTitle>
                 {isTrash ? "Corbeille" : "Participants enregistrés"}
               </CardTitle>
-              <Badge variant="secondary">{participants.length}</Badge>
+              <Badge variant="secondary">{pagination.total}</Badge>
             </div>
             <CardDescription>
               {isTrash
@@ -345,8 +362,8 @@ export function ParticipantsTable({
             </div>
           )}
 
-          {isAdmin && (
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {isAdmin && (
               <div className="inline-flex rounded-lg border bg-muted/30 p-0.5">
                 <Button
                   type="button"
@@ -369,10 +386,32 @@ export function ParticipantsTable({
                   Mes participants
                 </Button>
               </div>
-            </div>
-          )}
+            )}
 
-          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-[1fr_160px_160px_170px_auto]">
+            {!isTrash && (duplicateCount > 0 || filters.duplicatesOnly) && (
+              <Button
+                type="button"
+                size="xs"
+                variant={filters.duplicatesOnly ? "default" : "outline"}
+                onClick={() =>
+                  onFiltersChange((prev) => ({
+                    ...prev,
+                    duplicatesOnly: !prev.duplicatesOnly,
+                  }))
+                }
+                className={
+                  filters.duplicatesOnly
+                    ? undefined
+                    : "border-orange-500/40 text-orange-700 hover:bg-orange-500/10 dark:text-orange-300"
+                }
+              >
+                <AlertTriangle className="size-3.5" />
+                Doublons ({duplicateCount})
+              </Button>
+            )}
+          </div>
+
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-[1fr_140px_140px_160px_190px_auto]">
             <div className="relative">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
@@ -432,6 +471,26 @@ export function ParticipantsTable({
               <option value="null">Non renseigné</option>
             </select>
 
+            <select
+              aria-label="Filtrer par session"
+              value={filters.sessionId}
+              onChange={(e) =>
+                onFiltersChange((prev) => ({
+                  ...prev,
+                  sessionId: e.target.value,
+                }))
+              }
+              className={NATIVE_SELECT_CLASS}
+            >
+              <option value="">Toutes les sessions</option>
+              <option value="none">Sans session</option>
+              {sessions.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {formatSessionLabel(s)}
+                </option>
+              ))}
+            </select>
+
             {hasActiveFilters && (
               <Button
                 type="button"
@@ -443,6 +502,8 @@ export function ParticipantsTable({
                     gender: "",
                     residenceArea: "",
                     consentGiven: "",
+                    sessionId: "",
+                    duplicatesOnly: false,
                     scope: isAdmin ? "all" : "mine",
                   })
                 }
@@ -497,6 +558,7 @@ export function ParticipantsTable({
                     <TableHead>Milieu</TableHead>
                     <TableHead>Consentement</TableHead>
                     <TableHead>Émargement</TableHead>
+                    <TableHead>Session</TableHead>
                     {showOwnerColumn && <TableHead>Ajouté par</TableHead>}
                     {isTrash && <TableHead>Supprimé le</TableHead>}
                     <TableHead className="text-right">Actions</TableHead>
@@ -506,9 +568,27 @@ export function ParticipantsTable({
                   {participants.map((p, index) => (
                     <TableRow key={p.id}>
                       <TableCell className="text-center text-xs text-muted-foreground">
-                        {index + 1}
+                        {(pagination.page - 1) * pagination.pageSize + index + 1}
                       </TableCell>
-                      <TableCell className="font-medium">{p.fullName}</TableCell>
+                      <TableCell className="font-medium">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span>{p.fullName}</span>
+                          {!isTrash &&
+                            p.duplicateReasons &&
+                            p.duplicateReasons.length > 0 && (
+                              <Badge
+                                variant="outline"
+                                className="border-orange-500/40 bg-orange-500/10 text-[10px] text-orange-700 dark:text-orange-300"
+                              >
+                                Doublon (
+                                {p.duplicateReasons
+                                  .map((r) => (r === "phone" ? "Tél." : "E-mail"))
+                                  .join(", ")}
+                                )
+                              </Badge>
+                            )}
+                        </div>
+                      </TableCell>
                       <TableCell className="font-mono text-xs">
                         {p.phone ?? "—"}
                       </TableCell>
@@ -547,6 +627,9 @@ export function ParticipantsTable({
                         ) : (
                           <Badge variant="secondary">Non signé</Badge>
                         )}
+                      </TableCell>
+                      <TableCell className="max-w-44 truncate text-xs text-muted-foreground">
+                        {p.session ? formatSessionLabel(p.session) : "—"}
                       </TableCell>
                       {showOwnerColumn && (
                         <TableCell className="text-xs text-muted-foreground">
@@ -615,6 +698,68 @@ export function ParticipantsTable({
                   ))}
                 </TableBody>
               </Table>
+            </div>
+          )}
+
+          {pagination.total > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3 text-xs text-muted-foreground">
+              <span>
+                Affichage{" "}
+                <strong className="font-medium text-foreground">
+                  {(pagination.page - 1) * pagination.pageSize + 1}
+                </strong>
+                –
+                <strong className="font-medium text-foreground">
+                  {Math.min(
+                    pagination.page * pagination.pageSize,
+                    pagination.total
+                  )}
+                </strong>{" "}
+                sur{" "}
+                <strong className="font-medium text-foreground">
+                  {pagination.total}
+                </strong>
+              </span>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Nombre de lignes par page"
+                  value={pagination.pageSize}
+                  onChange={(e) =>
+                    onPageSizeChange(Number.parseInt(e.target.value, 10))
+                  }
+                  className={`${NATIVE_SELECT_CLASS} h-7 w-auto text-xs`}
+                >
+                  <option value={10}>10 / page</option>
+                  <option value={25}>25 / page</option>
+                  <option value={50}>50 / page</option>
+                  <option value={100}>100 / page</option>
+                </select>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  disabled={pagination.page <= 1 || isLoading}
+                  onClick={() => onPageChange(pagination.page - 1)}
+                >
+                  Précédent
+                </Button>
+                <span className="px-1 font-medium text-foreground">
+                  Page {pagination.page} / {pagination.totalPages}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  disabled={
+                    pagination.page >= pagination.totalPages || isLoading
+                  }
+                  onClick={() => onPageChange(pagination.page + 1)}
+                >
+                  Suivant
+                </Button>
+              </div>
             </div>
           )}
         </CardContent>

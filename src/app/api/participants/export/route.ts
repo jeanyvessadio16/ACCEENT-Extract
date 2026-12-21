@@ -3,13 +3,15 @@ import writeXlsxFile, { type Row } from "write-excel-file/node";
 import {
   applyOwnershipFilter,
   buildParticipantWhere,
+  findDuplicateKeys,
 } from "@/features/participants/filters";
-import { handleApiError } from "@/lib/api";
-import { prisma } from "@/lib/prisma";
 import {
   GENDER_LABELS,
   RESIDENCE_LABELS,
+  formatSessionLabel,
 } from "@/features/participants/schemas";
+import { handleApiError } from "@/lib/api";
+import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/supabase/auth";
 import { formatUserDisplayName } from "@/lib/supabase/config";
 
@@ -27,6 +29,8 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const scopeParam = searchParams.get("scope");
+    const duplicatesOnly = searchParams.get("duplicatesOnly") === "true";
+
     const where = applyOwnershipFilter(
       buildParticipantWhere(searchParams),
       auth.user,
@@ -35,23 +39,60 @@ export async function GET(request: Request) {
     // Excel export always excludes trashed participants.
     where.deletedAt = null;
 
+    if (duplicatesOnly) {
+      const ownerScopeWhere = applyOwnershipFilter({}, auth.user, scopeParam);
+      const { duplicatePhones, duplicateEmails } = await findDuplicateKeys(
+        prisma,
+        ownerScopeWhere
+      );
+      const dupPhoneList = Array.from(duplicatePhones);
+      const dupEmailList = Array.from(duplicateEmails);
+      const dupOrClauses = [
+        ...(dupPhoneList.length > 0 ? [{ phone: { in: dupPhoneList } }] : []),
+        ...(dupEmailList.length > 0 ? [{ email: { in: dupEmailList } }] : []),
+      ];
+      if (dupOrClauses.length > 0) {
+        where.AND = [
+          ...(Array.isArray(where.AND)
+            ? where.AND
+            : where.AND
+              ? [where.AND]
+              : []),
+          { OR: dupOrClauses },
+        ];
+      } else {
+        // Force empty export when no duplicates exist.
+        where.id = "00000000-0000-0000-0000-000000000000";
+      }
+    }
+
     const includeOwnerColumn =
       auth.user.role === "ADMIN" && scopeParam !== "mine";
 
     const participants = await prisma.participant.findMany({
       where,
       orderBy: { createdAt: "asc" },
-      include: includeOwnerColumn
-        ? {
-            user: {
-              select: {
-                firstName: true,
-                lastName: true,
-                email: true,
+      include: {
+        session: {
+          select: {
+            programName: true,
+            activity: true,
+            sessionDate: true,
+            location: true,
+          },
+        },
+        ...(includeOwnerColumn
+          ? {
+              user: {
+                select: {
+                  firstName: true,
+                  lastName: true,
+                  email: true,
+                },
               },
-            },
-          }
-        : undefined,
+            }
+          : {}),
+      },
     });
 
     const headerStyle = {
@@ -71,6 +112,9 @@ export async function GET(request: Request) {
       { value: "Milieu de résidence", ...headerStyle },
       { value: "Consentement", ...headerStyle },
       { value: "Émargement", ...headerStyle },
+      { value: "Session / Programme", ...headerStyle },
+      { value: "Date fiche", ...headerStyle },
+      { value: "Lieu", ...headerStyle },
       ...(includeOwnerColumn
         ? [{ value: "Ajouté par", ...headerStyle }]
         : []),
@@ -106,6 +150,12 @@ export async function GET(request: Request) {
         },
         { type: String, value: formatBooleanLabel(p.consentGiven) },
         { type: String, value: p.hasSigned ? "Signé" : "Non signé" },
+        {
+          type: String,
+          value: p.session ? formatSessionLabel(p.session) : "",
+        },
+        { type: String, value: p.session?.sessionDate ?? "" },
+        { type: String, value: p.session?.location ?? "" },
         ...ownerCell,
         {
           type: Date,
@@ -126,6 +176,9 @@ export async function GET(request: Request) {
       { width: 20 },
       { width: 15 },
       { width: 14 },
+      { width: 28 },
+      { width: 18 },
+      { width: 26 },
       ...(includeOwnerColumn ? [{ width: 24 }] : []),
       { width: 14 },
     ];

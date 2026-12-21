@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { buildAssistantContext } from "@/features/assistant/context";
 import {
   assistantHistorySchema,
@@ -12,9 +13,12 @@ import {
   askGeminiAssistant,
   askGeminiAssistantWithAudio,
 } from "@/lib/gemini";
+import { prisma } from "@/lib/prisma";
+import { checkAndRecordAiRateLimit } from "@/lib/rate-limit";
 import { requireAuth } from "@/lib/supabase/auth";
 
 const MAX_AUDIO_SIZE_BYTES = 4 * 1024 * 1024; // 4 Mo
+const uuidSchema = z.uuid();
 
 const ALLOWED_AUDIO_MIME_MAP: Record<string, string> = {
   "audio/webm": "audio/webm",
@@ -34,11 +38,58 @@ function normalizeAudioMimeType(rawType: string): string | null {
   return ALLOWED_AUDIO_MIME_MAP[base] ?? null;
 }
 
+function buildConversationTitle(text: string, fallback: string): string {
+  const cleaned = text.replace(/\s+/g, " ").trim();
+  if (!cleaned) return fallback;
+  return cleaned.length > 80 ? `${cleaned.slice(0, 77)}…` : cleaned;
+}
+
+async function ensureConversation(params: {
+  userId: string;
+  conversationId: string | null | undefined;
+  titleSeed: string;
+  fallbackTitle: string;
+  scope: "all" | "mine";
+}): Promise<
+  | { id: string; title: string }
+  | { response: Response }
+> {
+  if (params.conversationId) {
+    const existing = await prisma.assistantConversation.findFirst({
+      where: { id: params.conversationId, userId: params.userId },
+      select: { id: true, title: true },
+    });
+    if (!existing) {
+      return {
+        response: Response.json(
+          { error: "Conversation introuvable." },
+          { status: 404 }
+        ),
+      };
+    }
+    return existing;
+  }
+
+  const created = await prisma.assistantConversation.create({
+    data: {
+      userId: params.userId,
+      title: buildConversationTitle(params.titleSeed, params.fallbackTitle),
+      scope: params.scope,
+    },
+    select: { id: true, title: true },
+  });
+
+  return created;
+}
+
 export async function POST(request: Request) {
   const auth = await requireAuth();
   if ("response" in auth) return auth.response;
 
   try {
+    const rate = await checkAndRecordAiRateLimit(auth.user.id, "assistant");
+    if (!rate.allowed) return rate.response;
+
     const contentType = request.headers.get("content-type") ?? "";
 
     if (contentType.includes("multipart/form-data")) {
@@ -101,6 +152,19 @@ export async function POST(request: Request) {
         history = parsedHistory.data;
       }
 
+      const rawConvId = formData.get("conversationId");
+      let conversationId: string | null = null;
+      if (typeof rawConvId === "string" && rawConvId.trim().length > 0) {
+        const parsedConv = uuidSchema.safeParse(rawConvId.trim());
+        if (!parsedConv.success) {
+          return Response.json(
+            { error: "Identifiant de conversation invalide." },
+            { status: 400 }
+          );
+        }
+        conversationId = parsedConv.data;
+      }
+
       const rawScope = formData.get("scope");
       const effectiveScope: "all" | "mine" =
         auth.user.role === "ADMIN" && rawScope !== "mine" ? "all" : "mine";
@@ -116,9 +180,42 @@ export async function POST(request: Request) {
         contextText
       );
 
+      const conv = await ensureConversation({
+        userId: auth.user.id,
+        conversationId,
+        titleSeed: transcript,
+        fallbackTitle: "Question vocale",
+        scope: effectiveScope,
+      });
+      if ("response" in conv) return conv.response;
+
+      const userContent = transcript.trim() || "Message vocal";
+      await prisma.assistantMessage.createMany({
+        data: [
+          {
+            conversationId: conv.id,
+            role: "user",
+            content: userContent,
+            isVoice: true,
+          },
+          {
+            conversationId: conv.id,
+            role: "assistant",
+            content: answer,
+            isVoice: false,
+          },
+        ],
+      });
+      await prisma.assistantConversation.update({
+        where: { id: conv.id },
+        data: { scope: effectiveScope },
+      });
+
       return Response.json({
         transcript,
         answer,
+        conversationId: conv.id,
+        conversationTitle: conv.title,
         scope: effectiveScope,
         totalActive,
         includedCount,
@@ -136,13 +233,75 @@ export async function POST(request: Request) {
         ? "all"
         : "mine";
 
+    const lastUserMessage = [...parsed.data.messages]
+      .reverse()
+      .find((m) => m.role === "user");
+
+    const conv = await ensureConversation({
+      userId: auth.user.id,
+      conversationId: parsed.data.conversationId,
+      titleSeed: lastUserMessage?.content ?? "",
+      fallbackTitle: "Nouvelle discussion",
+      scope: effectiveScope,
+    });
+    if ("response" in conv) return conv.response;
+
     const { contextText, totalActive, includedCount } =
       await buildAssistantContext(auth.user, effectiveScope);
 
     const answer = await askGeminiAssistant(parsed.data.messages, contextText);
 
+    if (parsed.data.replaceLastAssistant) {
+      const previousAssistant = await prisma.assistantMessage.findFirst({
+        where: { conversationId: conv.id, role: "assistant" },
+        orderBy: { createdAt: "desc" },
+        select: { id: true },
+      });
+      if (previousAssistant) {
+        await prisma.assistantMessage.delete({
+          where: { id: previousAssistant.id },
+        });
+      }
+      await prisma.assistantMessage.create({
+        data: {
+          conversationId: conv.id,
+          role: "assistant",
+          content: answer,
+          isVoice: false,
+        },
+      });
+    } else {
+      await prisma.assistantMessage.createMany({
+        data: [
+          ...(lastUserMessage
+            ? [
+                {
+                  conversationId: conv.id,
+                  role: "user",
+                  content: lastUserMessage.content,
+                  isVoice: false,
+                },
+              ]
+            : []),
+          {
+            conversationId: conv.id,
+            role: "assistant",
+            content: answer,
+            isVoice: false,
+          },
+        ],
+      });
+    }
+
+    await prisma.assistantConversation.update({
+      where: { id: conv.id },
+      data: { scope: effectiveScope },
+    });
+
     return Response.json({
       answer,
+      conversationId: conv.id,
+      conversationTitle: conv.title,
       scope: effectiveScope,
       totalActive,
       includedCount,

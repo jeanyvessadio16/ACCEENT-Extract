@@ -14,17 +14,20 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NATIVE_SELECT_CLASS } from "@/components/shared/form-styles";
 import {
   BooleanSelect,
   GenderSelect,
   ResidenceSelect,
 } from "@/features/participants/components/participant-form-controls";
 import {
+  formatSessionLabel,
   participantInputSchema,
   type Gender,
   type ParticipantDTO,
   type ParticipantInput,
   type ResidenceArea,
+  type SessionSummaryDTO,
 } from "@/features/participants/schemas";
 import { readApiJson, toUserErrorMessage } from "@/lib/http";
 
@@ -32,6 +35,7 @@ interface ParticipantDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   participant: ParticipantDTO | null;
+  sessions?: SessionSummaryDTO[];
   onSaved: (message: string) => Promise<void> | void;
 }
 
@@ -45,6 +49,7 @@ interface FormState {
   residenceArea: ResidenceArea | null;
   consentGiven: boolean | null;
   hasSigned: boolean;
+  sessionId: string;
 }
 
 function toInitialFormState(participant: ParticipantDTO | null): FormState {
@@ -59,6 +64,7 @@ function toInitialFormState(participant: ParticipantDTO | null): FormState {
       residenceArea: null,
       consentGiven: null,
       hasSigned: false,
+      sessionId: "",
     };
   }
   return {
@@ -71,17 +77,20 @@ function toInitialFormState(participant: ParticipantDTO | null): FormState {
     residenceArea: participant.residenceArea,
     consentGiven: participant.consentGiven,
     hasSigned: participant.hasSigned,
+    sessionId: participant.sessionId ?? "",
   };
 }
 
 interface ParticipantFormProps {
   participant: ParticipantDTO | null;
+  sessions: SessionSummaryDTO[];
   onCancel: () => void;
   onSaved: (message: string) => Promise<void> | void;
 }
 
 function ParticipantForm({
   participant,
+  sessions,
   onCancel,
   onSaved,
 }: ParticipantFormProps) {
@@ -106,6 +115,7 @@ function ParticipantForm({
       residenceArea: form.residenceArea,
       consentGiven: form.consentGiven,
       hasSigned: form.hasSigned,
+      sessionId: form.sessionId || null,
     };
 
     const parsed = participantInputSchema.safeParse(payload);
@@ -270,6 +280,27 @@ function ParticipantForm({
             Émargement (signature apposée)
           </Label>
         </div>
+
+        {sessions.length > 0 && (
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label htmlFor="p-session">Session / Fiche</Label>
+            <select
+              id="p-session"
+              value={form.sessionId}
+              onChange={(e) =>
+                setForm((prev) => ({ ...prev, sessionId: e.target.value }))
+              }
+              className={NATIVE_SELECT_CLASS}
+            >
+              <option value="">Aucune session</option>
+              {sessions.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {formatSessionLabel(s)}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
       <DialogFooter>
@@ -294,6 +325,7 @@ export function ParticipantDialog({
   open,
   onOpenChange,
   participant,
+  sessions = [],
   onSaved,
 }: ParticipantDialogProps) {
   const isEditing = participant !== null;
@@ -314,6 +346,7 @@ export function ParticipantDialog({
           <ParticipantForm
             key={participant?.id ?? "new"}
             participant={participant}
+            sessions={sessions}
             onCancel={() => onOpenChange(false)}
             onSaved={onSaved}
           />

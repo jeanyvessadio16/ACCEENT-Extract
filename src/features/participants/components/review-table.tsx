@@ -32,6 +32,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Table,
   TableBody,
@@ -46,11 +47,13 @@ import {
   ResidenceSelect,
 } from "@/features/participants/components/participant-form-controls";
 import {
+  hasSessionData,
   isValidEmailOrEmpty,
   normalizePhone,
   participantInputSchema,
   type ExtractedParticipant,
   type ParticipantInput,
+  type SessionInput,
 } from "@/features/participants/schemas";
 import { readApiJson, toUserErrorMessage } from "@/lib/http";
 
@@ -60,6 +63,8 @@ export interface ReviewRow extends ExtractedParticipant {
 
 interface ReviewTableProps {
   rows: ReviewRow[];
+  session: SessionInput;
+  onChangeSession: React.Dispatch<React.SetStateAction<SessionInput>>;
   previewUrl: string | null;
   isPdf: boolean;
   fileName: string | null;
@@ -86,6 +91,8 @@ function createEmptyRow(): ReviewRow {
 
 export function ReviewTable({
   rows,
+  session,
+  onChangeSession,
   previewUrl,
   isPdf,
   fileName,
@@ -96,11 +103,114 @@ export function ReviewTable({
   const [showPreview, setShowPreview] = React.useState(true);
   const [isSaving, setIsSaving] = React.useState(false);
   const [saveError, setSaveError] = React.useState<string | null>(null);
+  const [existingDupes, setExistingDupes] = React.useState<{
+    phones: string[];
+    emails: string[];
+  }>({ phones: [], emails: [] });
   const [deleteTarget, setDeleteTarget] = React.useState<{
     localId: string;
     index: number;
     fullName: string;
   } | null>(null);
+
+  const phoneKey = rows
+    .map((r) => normalizePhone(r.phone) ?? "")
+    .filter(Boolean)
+    .join("|");
+  const emailKey = rows
+    .map((r) => (r.email ?? "").trim().toLowerCase())
+    .filter(Boolean)
+    .join("|");
+
+  React.useEffect(() => {
+    const phones = phoneKey ? phoneKey.split("|") : [];
+    const emails = emailKey ? emailKey.split("|") : [];
+
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      if (phones.length === 0 && emails.length === 0) {
+        if (!cancelled) setExistingDupes({ phones: [], emails: [] });
+        return;
+      }
+
+      void (async () => {
+        try {
+          const response = await fetch("/api/participants/duplicates", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ phones, emails }),
+          });
+          const data = await readApiJson<{
+            existingPhones?: string[];
+            existingEmails?: string[];
+            error?: string;
+          }>(response, "Impossible de vérifier les doublons.");
+          if (!cancelled) {
+            setExistingDupes({
+              phones: data.existingPhones ?? [],
+              emails: data.existingEmails ?? [],
+            });
+          }
+        } catch {
+          // Non-blocking duplicate hint failure.
+        }
+      })();
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [phoneKey, emailKey]);
+
+  const batchDuplicates = React.useMemo(() => {
+    const phoneCounts = new Map<string, number>();
+    const emailCounts = new Map<string, number>();
+    for (const r of rows) {
+      const p = normalizePhone(r.phone);
+      if (p) phoneCounts.set(p, (phoneCounts.get(p) ?? 0) + 1);
+      const e = (r.email ?? "").trim().toLowerCase();
+      if (e) emailCounts.set(e, (emailCounts.get(e) ?? 0) + 1);
+    }
+    return {
+      phones: new Set(
+        Array.from(phoneCounts.entries())
+          .filter(([, count]) => count > 1)
+          .map(([val]) => val)
+      ),
+      emails: new Set(
+        Array.from(emailCounts.entries())
+          .filter(([, count]) => count > 1)
+          .map(([val]) => val)
+      ),
+    };
+  }, [rows]);
+
+  const dbDuplicatePhones = React.useMemo(
+    () => new Set(existingDupes.phones),
+    [existingDupes.phones]
+  );
+  const dbDuplicateEmails = React.useMemo(
+    () => new Set(existingDupes.emails),
+    [existingDupes.emails]
+  );
+
+  function getRowDuplicateNotes(row: ReviewRow): string[] {
+    const notes: string[] = [];
+    const p = normalizePhone(row.phone);
+    const e = (row.email ?? "").trim().toLowerCase();
+    if (p && dbDuplicatePhones.has(p)) notes.push("Téléphone déjà en base");
+    if (p && batchDuplicates.phones.has(p))
+      notes.push("Téléphone en double dans cette fiche");
+    if (e && dbDuplicateEmails.has(e)) notes.push("E-mail déjà en base");
+    if (e && batchDuplicates.emails.has(e))
+      notes.push("E-mail en double dans cette fiche");
+    return notes;
+  }
+
+  const duplicateRowCount = rows.filter(
+    (r) => getRowDuplicateNotes(r).length > 0
+  ).length;
 
   const issueCount = rows.filter(
     (r) =>
@@ -156,7 +266,10 @@ export function ReviewTable({
       const response = await fetch("/api/participants", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ participants: validated }),
+        body: JSON.stringify({
+          participants: validated,
+          session: hasSessionData(session) ? session : null,
+        }),
       });
 
       const data = await readApiJson<{
@@ -189,6 +302,15 @@ export function ReviewTable({
               >
                 <AlertTriangle className="size-3" />
                 {issueCount} à vérifier
+              </Badge>
+            )}
+            {duplicateRowCount > 0 && (
+              <Badge
+                variant="outline"
+                className="border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-300"
+              >
+                <AlertTriangle className="size-3" />
+                {duplicateRowCount} doublon(s)
               </Badge>
             )}
           </div>
@@ -243,6 +365,111 @@ export function ReviewTable({
           </div>
         )}
 
+        {duplicateRowCount > 0 && (
+          <div className="flex items-center gap-2 rounded-lg border border-orange-500/30 bg-orange-500/10 px-3 py-2 text-xs text-orange-800 dark:text-orange-300">
+            <AlertTriangle className="size-4 shrink-0" />
+            <span>
+              {duplicateRowCount} ligne(s) présente(nt) un numéro de téléphone
+              ou une adresse e-mail en double (dans la base ou dans cette
+              fiche). Vérifiez avant d&apos;enregistrer.
+            </span>
+          </div>
+        )}
+
+        {/* Session / Sheet header metadata */}
+        <div className="rounded-xl border bg-muted/20 p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+              Informations de la fiche (session)
+            </p>
+            <span className="text-[11px] text-muted-foreground">
+              Optionnel — regroupe les participants
+            </span>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="space-y-1">
+              <Label htmlFor="s-program" className="text-xs">
+                Programme
+              </Label>
+              <Input
+                id="s-program"
+                value={session.programName ?? ""}
+                onChange={(e) =>
+                  onChangeSession((prev) => ({
+                    ...prev,
+                    programName: e.target.value || null,
+                  }))
+                }
+                placeholder="Ex. YEAH"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="s-org" className="text-xs">
+                Organisation
+              </Label>
+              <Input
+                id="s-org"
+                value={session.partnerOrg ?? ""}
+                onChange={(e) =>
+                  onChangeSession((prev) => ({
+                    ...prev,
+                    partnerOrg: e.target.value || null,
+                  }))
+                }
+                placeholder="Ex. ACCEENT"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="s-activity" className="text-xs">
+                Activité
+              </Label>
+              <Input
+                id="s-activity"
+                value={session.activity ?? ""}
+                onChange={(e) =>
+                  onChangeSession((prev) => ({
+                    ...prev,
+                    activity: e.target.value || null,
+                  }))
+                }
+                placeholder="Ex. Leadership"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="s-date" className="text-xs">
+                Date
+              </Label>
+              <Input
+                id="s-date"
+                value={session.sessionDate ?? ""}
+                onChange={(e) =>
+                  onChangeSession((prev) => ({
+                    ...prev,
+                    sessionDate: e.target.value || null,
+                  }))
+                }
+                placeholder="Ex. 01 Décembre 2026"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="s-location" className="text-xs">
+                Lieu
+              </Label>
+              <Input
+                id="s-location"
+                value={session.location ?? ""}
+                onChange={(e) =>
+                  onChangeSession((prev) => ({
+                    ...prev,
+                    location: e.target.value || null,
+                  }))
+                }
+                placeholder="Ex. Dakar"
+              />
+            </div>
+          </div>
+        </div>
+
         {previewUrl && !isPdf && showPreview && (
           <div className="overflow-hidden rounded-lg border bg-muted/30 p-2">
             <p className="mb-1.5 text-xs font-medium text-muted-foreground">
@@ -282,7 +509,10 @@ export function ReviewTable({
               {rows.map((row, index) => {
                 const emailInvalid = !isValidEmailOrEmpty(row.email);
                 const nameInvalid = row.fullName.trim().length === 0;
-                const hasAlert = emailInvalid || nameInvalid || Boolean(row.warning);
+                const duplicateNotes = getRowDuplicateNotes(row);
+                const hasDuplicate = duplicateNotes.length > 0;
+                const hasAlert =
+                  emailInvalid || nameInvalid || Boolean(row.warning) || hasDuplicate;
 
                 return (
                   <React.Fragment key={row.localId}>
@@ -417,12 +647,20 @@ export function ReviewTable({
                         </Button>
                       </TableCell>
                     </TableRow>
-                    {(row.warning || emailInvalid) && (
+                    {(row.warning || emailInvalid || hasDuplicate) && (
                       <TableRow className="bg-amber-50/40 hover:bg-amber-50/40 dark:bg-amber-950/10">
                         <TableCell />
                         <TableCell colSpan={10} className="py-1.5 text-xs">
                           <div className="flex flex-wrap items-center gap-2 text-amber-700 dark:text-amber-300">
                             <AlertTriangle className="size-3.5 shrink-0" />
+                            {hasDuplicate && (
+                              <Badge
+                                variant="outline"
+                                className="border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-300"
+                              >
+                                Doublon : {duplicateNotes.join(" · ")}
+                              </Badge>
+                            )}
                             {row.warning && <span>{row.warning}</span>}
                             {emailInvalid && (
                               <span className="font-medium">
